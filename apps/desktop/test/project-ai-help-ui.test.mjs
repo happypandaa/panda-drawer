@@ -43,7 +43,8 @@ const { createRoot } = await import('react-dom/client');
 const { AiProjectHelp } = await import(pathToFileURL(await compile(path.join(repo, 'apps/desktop/src/AiProjectHelp.tsx'))).href);
 const { AiToolsProvider } = await import(pathToFileURL(await compile(path.join(repo, 'apps/desktop/src/AiToolsProvider.tsx'))).href);
 const { PlatformAiIntroButton } = await import(pathToFileURL(await compile(path.join(repo, 'apps/desktop/src/PlatformAiIntroButton.tsx'))).href);
-const { FrontendPlatformProvider, PlatformSkillPathProvider, frontendPlatformFromBootstrap } = await import(pathToFileURL(await compile(path.join(repo, 'apps/desktop/src/frontend-platform.tsx'))).href);
+const { FrontendPlatformProvider, PlatformSkillPathProvider, PlatformCliPathProvider, frontendPlatformFromBootstrap } = await import(pathToFileURL(await compile(path.join(repo, 'apps/desktop/src/frontend-platform.tsx'))).href);
+const { buildPlatformAiIntroPrompt } = await import(pathToFileURL(await compile(path.join(repo, 'apps/desktop/src/platform-ai-intro.ts'))).href);
 const { buildProjectAiPrompt, checkedProjectReviewExcerpt, MAX_REVIEW_BYTES } = await import(pathToFileURL(await compile(path.join(repo, 'apps/desktop/src/project-ai-help.ts'))).href);
 const { PLATFORM_AI_SUMMARY } = await import(pathToFileURL(await compile(path.join(repo, 'apps/desktop/src/project-ai-requirements.ts'))).href);
 const { checkedProcessDiagnostics, MAX_PROCESS_DIAGNOSTIC_BYTES } = await import(pathToFileURL(await compile(path.join(repo, 'apps/desktop/src/process-diagnostics.ts'))).href);
@@ -86,6 +87,9 @@ test('The bundled platform summary exactly matches the source configuration and 
   assert.ok(PLATFORM_AI_SUMMARY.startsWith('【平台要求摘要】'));
   assert.doesNotMatch(PLATFORM_AI_SUMMARY, /下一批|后续批次|project\.json|local-app\.json|\.platform/);
   assert.ok(PLATFORM_AI_SUMMARY.split('\n').length <= 12);
+  assert.match(PLATFORM_AI_SUMMARY, /声明 backend 才启用 Node 24 后台/);
+  assert.match(PLATFORM_AI_SUMMARY, /development\.build 只构建网页，后台文件和依赖另备/);
+  assert.match(PLATFORM_AI_SUMMARY, /应用自管文件放 data\//);
 });
 
 test('Directory review uses the shared scaffold and translates the whole prompt without rewriting inserted paths', async () => {
@@ -152,7 +156,7 @@ test('A Git failure prompt preserves source identity and delivery while removing
   assert.match(prompt, /disposable-test/); assert.match(prompt, /缺少应用声明/);
   assert.match(prompt, /平台自带的 Git/); assert.match(prompt, /app reserve --json/); assert.match(prompt, /app add --reservation/); assert.match(prompt, /保留已下载文件/);
   assert.match(prompt, /等我同意再修改/);
-  assert.match(prompt, /尽量保留主要功能和原有操作流程/);
+  assert.match(prompt, /尽量保留主要功能和流程/);
   assert.ok(prompt.includes(PLATFORM_AI_SUMMARY));
   assert.match(prompt, /删除或清空应用数据.*取得我明确同意/);
   assert.match(prompt, /通俗易懂的中文/); assert.doesNotMatch(prompt, /普通话/);
@@ -215,7 +219,7 @@ test('Opening a general assessment does not read source files or copy anything',
   assert.deepEqual(fixture.copies, []);
   await click(button('复制提示词'));
   assert.equal(fixture.copies.length, 1); assert.match(fixture.copies[0], /本次只读评估/);
-  assert.doesNotMatch(fixture.copies[0], /桌面壳|轻量和更完整/);
+  assert.doesNotMatch(fixture.copies[0], /桌面壳|轻量和完整|NSOpenPanel/);
 });
 
 test('Read-only assessment follows the edited repository URL or selected local folder', async () => {
@@ -228,13 +232,13 @@ test('Read-only assessment follows the edited repository URL or selected local f
   });
   await click(button('复制提示词'));
   assert.match(fixture.copies[0], /本次只读评估/);
-  assert.match(fixture.copies[0], /纯网页、网页加现有 SDK、网页加一个 Node 24 后台/);
+  assertPortingChoices(fixture.copies[0]);
   assert.match(fixture.copies[0], /app reserve --json/);
   await click(button('选择文件夹'));
   await click(button('复制提示词'));
   assert.match(fixture.copies[1], /本次只读评估/);
   assert.match(fixture.copies[1], /app add --dir <这个文件夹>/);
-  assert.doesNotMatch(fixture.copies[1], /桌面壳|app reserve --json/);
+  assert.doesNotMatch(fixture.copies[1], /桌面壳|app reserve --json|NSOpenPanel/);
 });
 
 test('A failure trigger copies the contextual explanation in one action and does not read the failed source', async () => {
@@ -336,7 +340,7 @@ test('A failed link reserves the app folder once and hands that folder, never a 
   assert.equal(args.sourcePath, '/disposable/workspace/project-sources/artificial');
   assert.equal(args.entry, 'add-failed-link');
   assert.match(args.text, /app add --reservation reservation-disposable/);
-  assert.match(args.text, /直接写回原文件、另存副本和应用内草稿/);
+  assertPortingChoices(args.text);
   assert.doesNotMatch(args.text, /app reserve --json/);
   await click(button('告诉 Codex 出了什么问题'));
   assert.equal(reserved, 1);
@@ -403,50 +407,96 @@ test('Clipboard failure retains a full selectable explanation without pretending
   assert.deepEqual(fixture.copies, []);
 });
 
-test('The platform introduction explains open-source porting and can append a software URL in both languages', async () => {
-  const { buildPlatformAiIntroPrompt } = await import(pathToFileURL(await compile(path.join(repo, 'apps/desktop/src/platform-ai-intro.ts'))).href);
+function assertPortingChoices(prompt) {
+  assert.match(prompt, /纯网页、网页加 SDK、网页加一个 Node 24 后台/);
+  assert.match(prompt, /纯网页能保留完整流程.*静态工具.*不加后台/);
+  assert.match(prompt, /编辑外部文件.*默认保留原件写回.*不能保证有可写文件句柄.*优先评估 Node 24 后台/);
+  assert.match(prompt, /panda\.files 只管应用附件.*不能选取或写回外部原件/);
+  assert.match(prompt, /child_process\.execFile.*系统对话框.*\/usr\/bin\/osascript.*AppKit NSOpenPanel/);
+  assert.match(prompt, /Windows 仅在策略允许时评估 PowerShell\/WinForms.*不预设权限，不绕过策略/);
+  assert.match(prompt, /后台校验并保管用户选定的可信路径.*获准文件.*网页仅用会话 ID.*不传任意路径/);
+  assert.match(prompt, /普通保存写回同一原件，无需重选.*另存为.*新目标.*下载副本和 SDK 草稿不能替代写回.*自动保存.*降级须我同意/);
+  assert.match(prompt, /监听获准目录.*fs\.watch.*批量转换所选文件.*退出即停/);
+}
+
+test('The platform introduction explains open-source porting and can append a software URL in both languages', context => {
   const skill = '/disposable/install/skills/local-projects-app/SKILL.md';
   const url = 'https://example.test/open-source/project';
   const prompt = buildPlatformAiIntroPrompt('disposable-version', undefined, skill);
-  assert.match(prompt, /^下面是“熊猫小抽屉”平台的介绍/);
+  assert.match(prompt, /^熊猫小抽屉是.*通俗中文先给结论/);
   assert.match(prompt, /当前版本：disposable-version/);
-  assert.match(prompt, /给出方案并经我同意之前，不要修改文件/);
-  assert.match(prompt, /能读写本机文件、运行命令/);
+  assert.match(prompt, /方案经我同意再改/);
+  assert.match(prompt, /无法读写本机文件或运行命令时先告知/);
   assert.match(prompt, /app reserve --json.*app check --dir.*app add --reservation/);
-  assert.match(prompt, /如果是开源软件.*原有数据要不要导入/);
+  assert.match(prompt, /开源软件.*数据存哪.*配置和导入需求/);
   assert.match(prompt, /平台 Git.*只读评估.*我同意后再改/);
-  assert.match(prompt, /选定版本的源码.*开源版、桌面壳和官方托管服务.*尽量保留主要功能和原有操作流程/);
-  assert.match(prompt, /纯网页、网页加现有 SDK、网页加一个 Node 24 后台.*是否需要后台、为什么/);
-  assert.match(prompt, /直接写回原文件、另存副本和应用内草稿.*自动保存.*路径、授权或云服务/);
-  assert.match(prompt, /差别明显时，才比较轻量和更完整的方案.*关键取舍等我确认/);
+  assert.match(prompt, /选定版本的源码.*开源版、桌面壳和官方托管服务.*尽量保留主要功能和流程/);
+  assertPortingChoices(prompt);
+  assert.match(prompt, /差别明显时才比较轻量和完整方案.*关键取舍等我确认/);
   assert.match(prompt, /逐项验收.*实测结果、未验证项和限制.*app check/);
-  assert.match(prompt, /如果是新项目.*是否需要后台.*app create --name/); assert.match(prompt, /如果是已有项目/);
+  assert.match(prompt, /app create --name/);
+  assert.match(prompt, /新项目.*后台需求.*已有项目.*静态判断不算实测/);
   assert.ok(prompt.includes(PLATFORM_AI_SUMMARY)); assert.match(prompt, /references\/porting\.md/);
-  assert.ok(prompt.includes(`完整的平台说明：${skill}`));
+  assert.ok(prompt.includes(`平台说明：${skill}`));
   assert.doesNotMatch(prompt.replace(skill, ''), /普通话|继续开发|sourcePath|"request"|应用 ID|\/disposable\/|^软件地址：/m);
   assert.equal(buildPlatformAiIntroPrompt('disposable-version', undefined, skill, undefined, ` ${url} `), `${prompt}\n软件地址：${url}`);
   assert.ok(prompt.length < 2000, String(prompt.length));
+  context.diagnostic('Chinese introduction length: ' + prompt.length);
   assert.match(buildPlatformAiIntroPrompt(), /当前版本：未读取/);
   assert.match(prompt, /macOS 上的本地小应用平台/);
   try {
     setLocale('en');
     const english = buildPlatformAiIntroPrompt('disposable-version', undefined, skill, undefined, url);
-    assert.match(english, /^Here is an introduction to Panda Drawer/);
+    assert.match(english, /^Panda Drawer is a local app platform for macOS/);
     assert.match(english, /Wait for my approval of the plan before editing files/);
     assert.match(english, /app reserve --json.*app check --dir.*app add --reservation/);
     assert.match(english, /data\/main\.sqlite by default \(web SDK or node:sqlite/);
     assert.match(english, /references\/porting\.md/);
     assert.match(english, /read-only review.*Once I approve/);
     assert.match(english, /open-source version, desktop shell, and official hosted services.*Preserve the main features and workflows/);
-    assert.match(english, /web app alone.*existing SDK.*one Node 24 backend.*whether a backend is needed and why/);
-    assert.match(english, /original file.*separate copy.*in-app draft.*autosave/);
+    assert.match(english, /Declare backend.*Node 24 backend/);
+    assert.match(english, /development\.build builds only the web page.*backend files and dependencies separately/);
+    assert.match(english, /app-managed files in data\//);
     assert.match(english, /lightweight option.*only if.*confirm key trade-offs/);
     assert.match(english, /actual results, untested items, and limitations/);
     assert.doesNotMatch(english, /\p{Script=Han}|\{porting\}/u);
     const review = buildProjectAiPrompt({ mode: 'evaluation', sourceKind: 'git', url });
     assert.match(review, /read-only review/);
-    assert.match(review, /original file.*separate copy.*in-app draft.*autosave/);
+    for (const text of [english, review]) {
+      assert.match(text, /web app alone.*existing SDK.*one Node 24 backend.*Skip the backend.*simple static tool/);
+      assert.match(text, /external files.*preserve in-place saving by default.*writable file handle.*Node 24 backend first/);
+      assert.match(text, /panda\.files only manages app attachments.*cannot pick or overwrite external originals/);
+      assert.match(text, /child_process\.execFile.*osascript.*NSOpenPanel.*PowerShell\/WinForms.*only if policy permits/);
+      assert.match(text, /trusted path.*backend.*authorized files.*session ID alone.*never an arbitrary path.*bypass policy/);
+      assert.match(text, /Save writes back to the same original file.*Save As.*downloaded copy or SDK draft.*autosave.*approval.*downgrade/);
+      assert.match(text, /authorized folders.*fs\.watch.*batch-convert selected files.*shutdown/);
+    }
     assert.ok(english.endsWith(`\nSoftware URL: ${url}`));
+  } finally { setLocale('zh-CN'); }
+});
+
+test('The porting card copies the localized prompt with both bundle paths and the repository URL', async context => {
+  const copies = [];
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => copies.push(text) } });
+  document.body.innerHTML = '<div id="root"></div>'; root = createRoot(document.getElementById('root'));
+  const platform = frontendPlatformFromBootstrap({ build: { target: 'aarch64-apple-darwin' } });
+  const bundle = '/Applications/熊猫小抽屉.app/Contents';
+  const skill = bundle + '/Resources/skills/local-projects-app/SKILL.md';
+  const cli = bundle + '/MacOS/local-projects-dev';
+  const url = 'https://github.com/disposable-examples/single-file-editor.git';
+  try {
+    for (const locale of ['zh-CN', 'en']) {
+      setLocale(locale);
+      const card = h(PlatformAiIntroButton, { variant: 'card', platformVersion: '1.2.3', sourceUrl: url });
+      await act(async () => root.render(h(FrontendPlatformProvider, { value: platform },
+        h(PlatformSkillPathProvider, { value: skill }, h(PlatformCliPathProvider, { value: cli }, card)))));
+      await click(document.querySelector('.app-port-card'));
+      const copy = copies.at(-1);
+      assert.equal(copy, buildPlatformAiIntroPrompt('1.2.3', undefined, skill, cli, url));
+      assert.ok(copy.includes(skill) && copy.includes(cli) && copy.endsWith(url));
+      if (locale === 'zh-CN') assert.ok(copy.length < 2000, String(copy.length));
+      context.diagnostic(locale + ' card length with paths and URL: ' + copy.length);
+    }
   } finally { setLocale('zh-CN'); }
 });
 

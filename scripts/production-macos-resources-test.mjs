@@ -37,6 +37,8 @@ test('candidate resources use committed source, retain tool payloads, and ship d
 
   await prepareProductionAppResources({ root, resources });
   assert.deepEqual(await readFile(path.join(resources, 'sdk/sdk.js')), await readFile(path.join(repository, 'packages/sdk/sdk.js')));
+  const portingGuide = 'skills/local-projects-app/references/porting.md';
+  assert.deepEqual(await readFile(path.join(resources, portingGuide)), await readFile(path.join(repository, portingGuide)));
   for (const name of ['sdk/.DS_Store', 'sdk/.env', 'sdk/test/sdk.test.mjs']) {
     await assert.rejects(readFile(path.join(resources, name)), { code: 'ENOENT' });
   }

@@ -378,6 +378,10 @@ test('The open-source card copies the entered URL and previews the exact clipboa
     assert.equal(copies.at(-1), `${copies[0]}\n软件地址：${source}`);
   }
   const lastCopy = copies.at(-1);
+  assert.match(lastCopy, /纯网页能保留完整流程.*不加后台/);
+  assert.match(lastCopy, /默认保留原件写回.*优先评估 Node 24 后台/);
+  assert.match(lastCopy, /child_process\.execFile.*NSOpenPanel.*会话 ID/);
+  assert.match(lastCopy, /普通保存写回同一原件，无需重选/);
   await click(byText('查看全文', dialog()));
   const field = document.querySelector('textarea[readonly]');
   assert.equal(field.value, lastCopy);
