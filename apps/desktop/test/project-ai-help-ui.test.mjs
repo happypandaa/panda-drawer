@@ -159,7 +159,7 @@ test('A Git failure prompt preserves source identity and delivery while removing
   assert.match(prompt, /disposable-test/); assert.match(prompt, /缺少应用声明/);
   assert.match(prompt, /平台自带的 Git/); assert.match(prompt, /app reserve --json/); assert.match(prompt, /app add --reservation/); assert.match(prompt, /保留已下载文件/);
   assert.match(prompt, /等我同意再修改/);
-  assert.match(prompt, /尽量保留主要功能和流程/);
+  assert.match(prompt, /按原流程验收/);
   assert.ok(prompt.includes(PLATFORM_AI_SUMMARY));
   assert.match(prompt, /删除或清空应用数据.*取得我明确同意/);
   assert.match(prompt, /通俗易懂的中文/); assert.doesNotMatch(prompt, /普通话/);
@@ -222,7 +222,7 @@ test('Opening a general assessment does not read source files or copy anything',
   assert.deepEqual(fixture.copies, []);
   await click(button('复制提示词'));
   assert.equal(fixture.copies.length, 1); assert.match(fixture.copies[0], /本次只读评估/);
-  assert.doesNotMatch(fixture.copies[0], /桌面壳|轻量和完整|NSOpenPanel/);
+  assert.doesNotMatch(fixture.copies[0], /桌面壳|原件写回|NSOpenPanel/);
 });
 
 test('Read-only assessment follows the edited repository URL or selected local folder', async () => {
@@ -418,14 +418,18 @@ function assertOverview(prompt) {
 }
 
 function assertPortingChoices(prompt) {
-  assert.match(prompt, /纯网页能保留完整流程.*静态工具.*不加后台.*SDK 或后台/);
-  assert.match(prompt, /编辑外部文件.*默认保留原件写回.*不能保证有可写文件句柄.*优先评估 Node 24 后台/);
+  assert.match(prompt, /无写回.*文本框输入、页面内转换或下载.*不算写回.*纯网页能保留完整流程.*不加后台/);
+  assert.match(prompt, /有写回.*createWritable.*原路径.*下载兜底.*必须保留/);
+  assert.match(prompt, /未实测.*可写句柄.*按拿不到处理.*首选网页 \+ Node 24 后台/);
   assert.match(prompt, /panda\.files 只管应用附件.*不能选取或写回外部原件/);
   assert.match(prompt, /child_process\.execFile.*系统对话框.*\/usr\/bin\/osascript.*AppKit NSOpenPanel/);
   assert.match(prompt, /Windows 仅在策略允许时评估 PowerShell\/WinForms.*不预设权限，不绕过策略/);
-  assert.match(prompt, /后台校验并保管用户选定的可信路径.*获准文件.*网页仅用会话 ID.*不传任意路径/);
-  assert.match(prompt, /普通保存写回同一原件，无需重选.*另存为.*新目标.*下载副本和 SDK 草稿不能替代写回.*自动保存.*降级须我同意/);
-  assert.match(prompt, /监听获准目录.*fs\.watch.*批量转换所选文件.*退出即停/);
+  assert.match(prompt, /后台弹窗.*用户选文件.*校验并保管获准路径/);
+  assert.match(prompt, /网页只用会话 ID.*不传任意路径/);
+  assert.match(prompt, /普通保存.*后台写回同一原件.*无需重选/);
+  assert.match(prompt, /另存为.*另选目标.*自动保存/);
+  assert.match(prompt, /下载副本和 SDK 草稿不能替代写回.*降级须我同意/);
+  assert.match(prompt, /监听获准目录.*批量转换所选文件.*退出即停/);
 }
 
 test('The platform introduction explains open-source porting and can append a software URL in both languages', context => {
@@ -439,9 +443,9 @@ test('The platform introduction explains open-source porting and can append a so
   assert.match(prompt, /app reserve --json.*app check --dir.*app add --reservation/);
   assert.match(prompt, /开源软件.*数据存哪.*配置和导入需求/);
   assert.match(prompt, /平台 Git.*只读评估.*我同意后再改/);
-  assert.match(prompt, /选定版本的源码.*开源版、桌面壳和托管服务.*尽量保留主要功能和流程/);
+  assert.match(prompt, /查源码.*开源版、桌面壳和托管服务/);
   assertPortingChoices(prompt);
-  assert.match(prompt, /明显不同时列备选.*关键取舍等我确认/);
+  assert.match(prompt, /取舍.*等我确认/);
   assert.match(prompt, /按原流程验收.*实测、未验证项和限制/);
   assert.match(prompt, /app create --name/);
   assert.match(prompt, /新项目.*后台需求.*已有项目.*静态判断不算实测/);
@@ -463,8 +467,8 @@ test('The platform introduction explains open-source porting and can append a so
     assert.match(english, /data\/main\.sqlite for app data by default/);
     assert.match(english, /references\/porting\.md/);
     assert.match(english, /read-only review.*Once I approve/);
-    assert.match(english, /desktop shell and hosted services.*Preserve core features and workflows/);
-    assert.match(english, /alternatives only if.*approval for key trade-offs/);
+    assert.match(english, /open-source features, desktop shell and hosted services/);
+    assert.match(english, /trade-offs.*wait for approval.*Test the original workflow/);
     assert.match(english, /results, untested items and limitations/);
     assert.doesNotMatch(english, /\p{Script=Han}|\{porting\}/u);
     const review = buildProjectAiPrompt({ mode: 'evaluation', sourceKind: 'git', url });
@@ -472,13 +476,18 @@ test('The platform introduction explains open-source porting and can append a so
     for (const text of [english, review]) {
       assert.match(text, /Only backend enables one managed Node 24 backend.*development\.build builds only the page/);
       assert.doesNotMatch(text, /app reload|storage cleanup|WAL or SHM/);
-      assert.match(text, /Skip the backend.*web app alone.*simple static tool.*SDK or backend/);
-      assert.match(text, /external files.*preserve in-place saving by default.*writable file handle.*Node 24 backend first/);
+      assert.match(text, /Text input.*in-page conversions.*downloads alone do not write back.*Prefer web alone/);
+      assert.match(text, /writes back to external files.*preserve.*download fallback/);
+      assert.match(text, /Unless tested in the target window.*assume no writable handle.*web \+ Node 24 backend first/);
       assert.match(text, /panda\.files only manages app attachments.*cannot pick or overwrite external originals/);
       assert.match(text, /child_process\.execFile.*osascript.*NSOpenPanel.*PowerShell\/WinForms.*only if policy permits/);
-      assert.match(text, /path from the user’s selection.*backend.*authorized files.*session ID.*never an arbitrary path.*bypass policy/);
-      assert.match(text, /Save updates the same original without reselecting.*Save As.*downloaded copy or SDK draft.*autosave.*approval.*downgrade/);
-      assert.match(text, /authorized folders.*fs\.watch.*batch-convert selected files.*shutdown/);
+      assert.match(text, /Never assume permission or bypass policy/);
+      assert.match(text, /backend opens the picker.*validates and keeps the authorized path/);
+      assert.match(text, /session ID.*never an arbitrary path/);
+      assert.match(text, /Save writes back.*backend.*same original without reselecting/);
+      assert.match(text, /Save As.*new target.*autosave/);
+      assert.match(text, /download or SDK draft cannot replace in-place saving.*approval.*downgrade/);
+      assert.match(text, /authorized folders.*batch-convert selected files.*shutdown/);
     }
     assert.ok(english.endsWith(`\nSoftware URL: ${url}`));
   } finally { setLocale('zh-CN'); }

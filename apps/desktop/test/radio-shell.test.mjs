@@ -379,9 +379,10 @@ test('The open-source card copies the entered URL and previews the exact clipboa
   }
   const lastCopy = copies.at(-1);
   assert.match(lastCopy, /纯网页能保留完整流程.*不加后台/);
-  assert.match(lastCopy, /默认保留原件写回.*优先评估 Node 24 后台/);
-  assert.match(lastCopy, /child_process\.execFile.*NSOpenPanel.*会话 ID/);
-  assert.match(lastCopy, /普通保存写回同一原件，无需重选/);
+  assert.match(lastCopy, /未实测.*可写句柄.*首选网页 \+ Node 24 后台/);
+  assert.match(lastCopy, /child_process\.execFile.*NSOpenPanel/);
+  assert.match(lastCopy, /会话 ID.*不传任意路径/);
+  assert.match(lastCopy, /普通保存.*写回同一原件.*无需重选/);
   await click(byText('查看全文', dialog()));
   const field = document.querySelector('textarea[readonly]');
   assert.equal(field.value, lastCopy);
