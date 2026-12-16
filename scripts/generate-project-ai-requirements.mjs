@@ -8,7 +8,8 @@ const tsTarget = new URL('../apps/desktop/src/project-ai-requirements.ts', impor
 const enTarget = new URL('../apps/desktop/src/locales/en-prompt-templates.ts', import.meta.url);
 const rustTarget = new URL('../crates/platform-core/src/ai_prompt_rules.rs', import.meta.url);
 
-const { summary, summaryEn, rules, rulesEn, templates, backendContext, directoryPrompt } = JSON.parse(await readFile(source, 'utf8'));
+const { overview, summary, summaryEn, rules, rulesEn, templates, backendContext, directoryPrompt } = JSON.parse(await readFile(source, 'utf8'));
+if (!overview?.zh?.trim() || !overview?.en?.trim()) throw new Error('Missing bilingual platform overview.');
 const marker = '【平台要求摘要】';
 if (typeof summary !== 'string' || !summary.startsWith(marker)) throw new Error('scripts/project-ai-requirements.json has no platform summary.');
 for (const retired of ['下一批', '后续批次', 'project.json', 'local-app.json', '.platform']) {
@@ -40,7 +41,8 @@ for (const key of Object.keys(templateNames)) {
 const rustString = (value) => JSON.stringify(value).replace(/\\u([0-9a-fA-F]{4})/g, '\\u{$1}');
 
 const header = '// Generated from scripts/project-ai-requirements.json.\n// Run node scripts/generate-project-ai-requirements.mjs after editing the source.\n';
-const ts = `${header}export const PLATFORM_AI_SUMMARY = ${JSON.stringify(summary)};
+const ts = `${header}export const PLATFORM_AI_OVERVIEW = ${JSON.stringify(overview.zh)};
+export const PLATFORM_AI_SUMMARY = ${JSON.stringify(summary)};
 export const BACKEND_CONTEXT = ${JSON.stringify(backendContext.zh)};
 export const DIRECTORY_PROMPT = ${JSON.stringify(directoryPrompt.zh)};
 export const AI_PROMPT_RULES = {
@@ -53,6 +55,7 @@ ${Object.keys(templateNames).map(key => `  ${key}: ${JSON.stringify(templates[ke
 `;
 const en = `${header}// English messages for the complete handoff scaffolds in PROMPT_TEMPLATES.
 const messages: Record<string, string> = {
+  ${JSON.stringify(overview.zh)}: ${JSON.stringify(overview.en)},
   ${JSON.stringify(summary)}: ${JSON.stringify(summaryEn)},
   ${JSON.stringify(backendContext.zh)}: ${JSON.stringify(backendContext.en)},
   ${JSON.stringify(directoryPrompt.zh)}: ${JSON.stringify(directoryPrompt.en)},

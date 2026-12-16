@@ -46,7 +46,7 @@ const { PlatformAiIntroButton } = await import(pathToFileURL(await compile(path.
 const { FrontendPlatformProvider, PlatformSkillPathProvider, PlatformCliPathProvider, frontendPlatformFromBootstrap } = await import(pathToFileURL(await compile(path.join(repo, 'apps/desktop/src/frontend-platform.tsx'))).href);
 const { buildPlatformAiIntroPrompt } = await import(pathToFileURL(await compile(path.join(repo, 'apps/desktop/src/platform-ai-intro.ts'))).href);
 const { buildProjectAiPrompt, checkedProjectReviewExcerpt, MAX_REVIEW_BYTES } = await import(pathToFileURL(await compile(path.join(repo, 'apps/desktop/src/project-ai-help.ts'))).href);
-const { PLATFORM_AI_SUMMARY } = await import(pathToFileURL(await compile(path.join(repo, 'apps/desktop/src/project-ai-requirements.ts'))).href);
+const { PLATFORM_AI_OVERVIEW, PLATFORM_AI_SUMMARY } = await import(pathToFileURL(await compile(path.join(repo, 'apps/desktop/src/project-ai-requirements.ts'))).href);
 const { checkedProcessDiagnostics, MAX_PROCESS_DIAGNOSTIC_BYTES } = await import(pathToFileURL(await compile(path.join(repo, 'apps/desktop/src/process-diagnostics.ts'))).href);
 const { localizePlatformPrompt } = await import(pathToFileURL(await compile(path.join(repo, 'apps/desktop/src/platform-prompt.ts'))).href);
 const { setLocale } = await import(pathToFileURL(await compile(path.join(repo, 'apps/desktop/src/i18n.ts'))).href);
@@ -82,7 +82,10 @@ async function setup(context = { mode: 'evaluation', sourceKind: 'local' }, over
 }
 
 test('The bundled platform summary exactly matches the source configuration and is current', async () => {
-  const { summary } = JSON.parse(await readFile(path.join(repo, 'scripts/project-ai-requirements.json'), 'utf8'));
+  const { overview, summary } = JSON.parse(await readFile(path.join(repo, 'scripts/project-ai-requirements.json'), 'utf8'));
+  assert.equal(PLATFORM_AI_OVERVIEW, overview.zh);
+  assert.match(PLATFORM_AI_OVERVIEW, /声明 backend 才启用一个托管 Node 24 后台.*development\.build 只构建网页/);
+  assert.match(PLATFORM_AI_OVERVIEW, /SDK 无需后台.*SQLite 和附件.*密钥只给后台/);
   assert.equal(PLATFORM_AI_SUMMARY, summary);
   assert.ok(PLATFORM_AI_SUMMARY.startsWith('【平台要求摘要】'));
   assert.doesNotMatch(PLATFORM_AI_SUMMARY, /下一批|后续批次|project\.json|local-app\.json|\.platform/);
@@ -233,11 +236,13 @@ test('Read-only assessment follows the edited repository URL or selected local f
   await click(button('复制提示词'));
   assert.match(fixture.copies[0], /本次只读评估/);
   assertPortingChoices(fixture.copies[0]);
+  assertOverview(fixture.copies[0]);
   assert.match(fixture.copies[0], /app reserve --json/);
   await click(button('选择文件夹'));
   await click(button('复制提示词'));
   assert.match(fixture.copies[1], /本次只读评估/);
   assert.match(fixture.copies[1], /app add --dir <这个文件夹>/);
+  assert.ok(fixture.copies[1].includes(PLATFORM_AI_SUMMARY));
   assert.doesNotMatch(fixture.copies[1], /桌面壳|app reserve --json|NSOpenPanel/);
 });
 
@@ -407,9 +412,13 @@ test('Clipboard failure retains a full selectable explanation without pretending
   assert.deepEqual(fixture.copies, []);
 });
 
+function assertOverview(prompt) {
+  assert.ok(prompt.includes(PLATFORM_AI_OVERVIEW));
+  assert.doesNotMatch(prompt, /app reload|storage cleanup|WAL\/SHM/);
+}
+
 function assertPortingChoices(prompt) {
-  assert.match(prompt, /纯网页、网页加 SDK、网页加一个 Node 24 后台/);
-  assert.match(prompt, /纯网页能保留完整流程.*静态工具.*不加后台/);
+  assert.match(prompt, /纯网页能保留完整流程.*静态工具.*不加后台.*SDK 或后台/);
   assert.match(prompt, /编辑外部文件.*默认保留原件写回.*不能保证有可写文件句柄.*优先评估 Node 24 后台/);
   assert.match(prompt, /panda\.files 只管应用附件.*不能选取或写回外部原件/);
   assert.match(prompt, /child_process\.execFile.*系统对话框.*\/usr\/bin\/osascript.*AppKit NSOpenPanel/);
@@ -430,17 +439,18 @@ test('The platform introduction explains open-source porting and can append a so
   assert.match(prompt, /app reserve --json.*app check --dir.*app add --reservation/);
   assert.match(prompt, /开源软件.*数据存哪.*配置和导入需求/);
   assert.match(prompt, /平台 Git.*只读评估.*我同意后再改/);
-  assert.match(prompt, /选定版本的源码.*开源版、桌面壳和官方托管服务.*尽量保留主要功能和流程/);
+  assert.match(prompt, /选定版本的源码.*开源版、桌面壳和托管服务.*尽量保留主要功能和流程/);
   assertPortingChoices(prompt);
-  assert.match(prompt, /差别明显时才比较轻量和完整方案.*关键取舍等我确认/);
-  assert.match(prompt, /逐项验收.*实测结果、未验证项和限制.*app check/);
+  assert.match(prompt, /明显不同时列备选.*关键取舍等我确认/);
+  assert.match(prompt, /按原流程验收.*实测、未验证项和限制/);
   assert.match(prompt, /app create --name/);
   assert.match(prompt, /新项目.*后台需求.*已有项目.*静态判断不算实测/);
-  assert.ok(prompt.includes(PLATFORM_AI_SUMMARY)); assert.match(prompt, /references\/porting\.md/);
+  assertOverview(prompt);
+  assert.match(prompt, /references\/porting\.md/);
   assert.ok(prompt.includes(`平台说明：${skill}`));
   assert.doesNotMatch(prompt.replace(skill, ''), /普通话|继续开发|sourcePath|"request"|应用 ID|\/disposable\/|^软件地址：/m);
   assert.equal(buildPlatformAiIntroPrompt('disposable-version', undefined, skill, undefined, ` ${url} `), `${prompt}\n软件地址：${url}`);
-  assert.ok(prompt.length < 2000, String(prompt.length));
+  assert.ok(prompt.length < 1100, String(prompt.length));
   context.diagnostic('Chinese introduction length: ' + prompt.length);
   assert.match(buildPlatformAiIntroPrompt(), /当前版本：未读取/);
   assert.match(prompt, /macOS 上的本地小应用平台/);
@@ -450,25 +460,24 @@ test('The platform introduction explains open-source porting and can append a so
     assert.match(english, /^Panda Drawer is a local app platform for macOS/);
     assert.match(english, /Wait for my approval of the plan before editing files/);
     assert.match(english, /app reserve --json.*app check --dir.*app add --reservation/);
-    assert.match(english, /data\/main\.sqlite by default \(web SDK or node:sqlite/);
+    assert.match(english, /data\/main\.sqlite for app data by default/);
     assert.match(english, /references\/porting\.md/);
     assert.match(english, /read-only review.*Once I approve/);
-    assert.match(english, /open-source version, desktop shell, and official hosted services.*Preserve the main features and workflows/);
-    assert.match(english, /Declare backend.*Node 24 backend/);
-    assert.match(english, /development\.build builds only the web page.*backend files and dependencies separately/);
-    assert.match(english, /app-managed files in data\//);
-    assert.match(english, /lightweight option.*only if.*confirm key trade-offs/);
-    assert.match(english, /actual results, untested items, and limitations/);
+    assert.match(english, /desktop shell and hosted services.*Preserve core features and workflows/);
+    assert.match(english, /alternatives only if.*approval for key trade-offs/);
+    assert.match(english, /results, untested items and limitations/);
     assert.doesNotMatch(english, /\p{Script=Han}|\{porting\}/u);
     const review = buildProjectAiPrompt({ mode: 'evaluation', sourceKind: 'git', url });
     assert.match(review, /read-only review/);
     for (const text of [english, review]) {
-      assert.match(text, /web app alone.*existing SDK.*one Node 24 backend.*Skip the backend.*simple static tool/);
+      assert.match(text, /Only backend enables one managed Node 24 backend.*development\.build builds only the page/);
+      assert.doesNotMatch(text, /app reload|storage cleanup|WAL or SHM/);
+      assert.match(text, /Skip the backend.*web app alone.*simple static tool.*SDK or backend/);
       assert.match(text, /external files.*preserve in-place saving by default.*writable file handle.*Node 24 backend first/);
       assert.match(text, /panda\.files only manages app attachments.*cannot pick or overwrite external originals/);
       assert.match(text, /child_process\.execFile.*osascript.*NSOpenPanel.*PowerShell\/WinForms.*only if policy permits/);
-      assert.match(text, /trusted path.*backend.*authorized files.*session ID alone.*never an arbitrary path.*bypass policy/);
-      assert.match(text, /Save writes back to the same original file.*Save As.*downloaded copy or SDK draft.*autosave.*approval.*downgrade/);
+      assert.match(text, /path from the user’s selection.*backend.*authorized files.*session ID.*never an arbitrary path.*bypass policy/);
+      assert.match(text, /Save updates the same original without reselecting.*Save As.*downloaded copy or SDK draft.*autosave.*approval.*downgrade/);
       assert.match(text, /authorized folders.*fs\.watch.*batch-convert selected files.*shutdown/);
     }
     assert.ok(english.endsWith(`\nSoftware URL: ${url}`));
@@ -494,7 +503,7 @@ test('The porting card copies the localized prompt with both bundle paths and th
       const copy = copies.at(-1);
       assert.equal(copy, buildPlatformAiIntroPrompt('1.2.3', undefined, skill, cli, url));
       assert.ok(copy.includes(skill) && copy.includes(cli) && copy.endsWith(url));
-      if (locale === 'zh-CN') assert.ok(copy.length < 2000, String(copy.length));
+      assert.ok(copy.length < (locale === 'zh-CN' ? 1250 : 3000), String(copy.length));
       context.diagnostic(locale + ' card length with paths and URL: ' + copy.length);
     }
   } finally { setLocale('zh-CN'); }
@@ -510,7 +519,7 @@ test('The actual Windows introduction button copies the native target descriptio
   assert.equal(copies.length, 1);
   assert.match(copies[0], /Windows x64 上的本地小应用平台（当前版本：disposable-version）/);
   assert.doesNotMatch(copies[0], /macOS 上的本地小应用平台/);
-  assert.ok(copies[0].includes(PLATFORM_AI_SUMMARY));
+  assertOverview(copies[0]);
   assert.ok(copies[0].includes('C:\\Disposable\\skills\\local-projects-app\\SKILL.md'));
 });
 
@@ -542,7 +551,7 @@ test('The platform introduction exposes its full fallback and can retry copying 
   const field = document.querySelector('textarea');
   assert.equal(field.readOnly, true);
   assert.match(field.value, /当前版本：disposable-version/);
-  assert.ok(field.value.includes(PLATFORM_AI_SUMMARY));
+  assertOverview(field.value);
   assert.equal(document.querySelector('[role=status]'), null);
   await click(document.querySelector('button[aria-label="关闭平台介绍"]'));
   assert.equal(button('复制平台介绍').disabled, false);

@@ -1,6 +1,6 @@
 import { t } from './i18n';
 import { openSourcePortingGuidance } from './open-source-porting';
-import { AI_PROMPT_RULES, PLATFORM_AI_SUMMARY } from './project-ai-requirements';
+import { AI_PROMPT_RULES, PLATFORM_AI_OVERVIEW, PLATFORM_AI_SUMMARY } from './project-ai-requirements';
 import { checkedProcessDiagnostics, redactProjectDiagnostic } from './process-diagnostics';
 import type { ProcessDiagnostics } from './process-diagnostics';
 export { redactProjectDiagnostic } from './process-diagnostics';
@@ -163,6 +163,7 @@ export function buildProjectAiPrompt(context: ProjectAiHelpContext, options: Pro
 完整的平台说明：{skill}（能读取本机文件时，请先读它的“用法二：评估、改造并添加应用”一节）{excerpts}`, {
     information: JSON.stringify(information, null, 2), access: readAccess(options), scope, secrets: t(AI_PROMPT_RULES.secrets), dataConsent: t(AI_PROMPT_RULES.dataConsent), delivery,
     porting: context.sourceKind === 'git' ? `\n\n${openSourcePortingGuidance()}` : '',
-    summary: t(PLATFORM_AI_SUMMARY), skill: skillLine(options), excerpts: promptExcerpts(options),
+    summary: t(context.mode === 'evaluation' && context.sourceKind === 'git' ? PLATFORM_AI_OVERVIEW : PLATFORM_AI_SUMMARY),
+    skill: skillLine(options), excerpts: promptExcerpts(options),
   });
 }
