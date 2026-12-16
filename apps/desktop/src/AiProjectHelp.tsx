@@ -51,10 +51,12 @@ export function AiProjectHelp({ context, label, disabled = false, className = 't
   const latest = useRef({ signature, disabled }); latest.current = { signature, disabled };
   const evaluation = context.mode === 'evaluation';
   const sourcePath = evaluation ? (platform.isAbsolutePath(target.trim()) ? target.trim() : '') : context.sourcePath ?? '';
+  const url = /^https?:\/\//i.test(target.trim()) ? target.trim() : undefined;
   const effectiveContext: ProjectAiHelpContext = evaluation ? {
     ...context,
+    sourceKind: url ? 'git' : sourcePath ? 'local' : context.sourceKind,
     sourcePath: sourcePath || undefined,
-    url: /^https?:\/\//i.test(target.trim()) ? target.trim() : undefined,
+    url,
   } : context;
   const text = buildProjectAiPrompt(effectiveContext, {
     aiKind,

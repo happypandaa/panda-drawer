@@ -151,6 +151,8 @@ test('A Git failure prompt preserves source identity and delivery while removing
   assert.match(prompt, /https:\/\/github.com\/disposable\/artificial\.git/);
   assert.match(prompt, /disposable-test/); assert.match(prompt, /缺少应用声明/);
   assert.match(prompt, /平台自带的 Git/); assert.match(prompt, /app reserve --json/); assert.match(prompt, /app add --reservation/); assert.match(prompt, /保留已下载文件/);
+  assert.match(prompt, /等我同意再修改/);
+  assert.match(prompt, /尽量保留主要功能和原有操作流程/);
   assert.ok(prompt.includes(PLATFORM_AI_SUMMARY));
   assert.match(prompt, /删除或清空应用数据.*取得我明确同意/);
   assert.match(prompt, /通俗易懂的中文/); assert.doesNotMatch(prompt, /普通话/);
@@ -213,6 +215,26 @@ test('Opening a general assessment does not read source files or copy anything',
   assert.deepEqual(fixture.copies, []);
   await click(button('复制提示词'));
   assert.equal(fixture.copies.length, 1); assert.match(fixture.copies[0], /本次只读评估/);
+  assert.doesNotMatch(fixture.copies[0], /桌面壳|轻量和更完整/);
+});
+
+test('Read-only assessment follows the edited repository URL or selected local folder', async () => {
+  const fixture = await setup({ mode: 'evaluation', sourceKind: 'local' }, { choose_path: () => '/disposable/author' });
+  await click(button('不确定能不能用？问问你的 AI 工具'));
+  const target = document.querySelector('.project-ai-target input');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(target, 'https://gitee.com/disposable/artificial');
+    target.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await click(button('复制提示词'));
+  assert.match(fixture.copies[0], /本次只读评估/);
+  assert.match(fixture.copies[0], /纯网页、网页加现有 SDK、网页加一个 Node 24 后台/);
+  assert.match(fixture.copies[0], /app reserve --json/);
+  await click(button('选择文件夹'));
+  await click(button('复制提示词'));
+  assert.match(fixture.copies[1], /本次只读评估/);
+  assert.match(fixture.copies[1], /app add --dir <这个文件夹>/);
+  assert.doesNotMatch(fixture.copies[1], /桌面壳|app reserve --json/);
 });
 
 test('A failure trigger copies the contextual explanation in one action and does not read the failed source', async () => {
@@ -314,6 +336,7 @@ test('A failed link reserves the app folder once and hands that folder, never a 
   assert.equal(args.sourcePath, '/disposable/workspace/project-sources/artificial');
   assert.equal(args.entry, 'add-failed-link');
   assert.match(args.text, /app add --reservation reservation-disposable/);
+  assert.match(args.text, /直接写回原文件、另存副本和应用内草稿/);
   assert.doesNotMatch(args.text, /app reserve --json/);
   await click(button('告诉 Codex 出了什么问题'));
   assert.equal(reserved, 1);
@@ -362,7 +385,7 @@ test('An assessment hands a selected folder to the tool, while a repository addr
   const args = handoffCall(fixture);
   assert.equal(args.sourcePath, '/disposable/author'); assert.equal(args.entry, 'evaluation');
   assert.match(args.text, /本次只读评估/);
-  await root.unmount(); root = null;
+  await act(async () => root.unmount()); root = null;
   const remote = await setup({ mode: 'evaluation', sourceKind: 'git', url: 'https://github.com/disposable/artificial.git' }, {}, 'codex');
   await click(button('不确定能不能用？问问 Codex'));
   assert.equal(Boolean(button('问问 Codex 能不能用')), false);
@@ -391,7 +414,13 @@ test('The platform introduction explains open-source porting and can append a so
   assert.match(prompt, /能读写本机文件、运行命令/);
   assert.match(prompt, /app reserve --json.*app check --dir.*app add --reservation/);
   assert.match(prompt, /如果是开源软件.*原有数据要不要导入/);
-  assert.match(prompt, /如果是新项目/); assert.match(prompt, /如果是已有项目/);
+  assert.match(prompt, /平台 Git.*只读评估.*我同意后再改/);
+  assert.match(prompt, /选定版本的源码.*开源版、桌面壳和官方托管服务.*尽量保留主要功能和原有操作流程/);
+  assert.match(prompt, /纯网页、网页加现有 SDK、网页加一个 Node 24 后台.*是否需要后台、为什么/);
+  assert.match(prompt, /直接写回原文件、另存副本和应用内草稿.*自动保存.*路径、授权或云服务/);
+  assert.match(prompt, /差别明显时，才比较轻量和更完整的方案.*关键取舍等我确认/);
+  assert.match(prompt, /逐项验收.*实测结果、未验证项和限制.*app check/);
+  assert.match(prompt, /如果是新项目.*是否需要后台.*app create --name/); assert.match(prompt, /如果是已有项目/);
   assert.ok(prompt.includes(PLATFORM_AI_SUMMARY)); assert.match(prompt, /references\/porting\.md/);
   assert.ok(prompt.includes(`完整的平台说明：${skill}`));
   assert.doesNotMatch(prompt.replace(skill, ''), /普通话|继续开发|sourcePath|"request"|应用 ID|\/disposable\/|^软件地址：/m);
@@ -407,6 +436,16 @@ test('The platform introduction explains open-source porting and can append a so
     assert.match(english, /app reserve --json.*app check --dir.*app add --reservation/);
     assert.match(english, /data\/main\.sqlite by default \(web SDK or node:sqlite/);
     assert.match(english, /references\/porting\.md/);
+    assert.match(english, /read-only review.*Once I approve/);
+    assert.match(english, /open-source version, desktop shell, and official hosted services.*Preserve the main features and workflows/);
+    assert.match(english, /web app alone.*existing SDK.*one Node 24 backend.*whether a backend is needed and why/);
+    assert.match(english, /original file.*separate copy.*in-app draft.*autosave/);
+    assert.match(english, /lightweight option.*only if.*confirm key trade-offs/);
+    assert.match(english, /actual results, untested items, and limitations/);
+    assert.doesNotMatch(english, /\p{Script=Han}|\{porting\}/u);
+    const review = buildProjectAiPrompt({ mode: 'evaluation', sourceKind: 'git', url });
+    assert.match(review, /read-only review/);
+    assert.match(review, /original file.*separate copy.*in-app draft.*autosave/);
     assert.ok(english.endsWith(`\nSoftware URL: ${url}`));
   } finally { setLocale('zh-CN'); }
 });

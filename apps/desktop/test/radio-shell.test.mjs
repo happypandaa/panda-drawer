@@ -372,15 +372,18 @@ test('The open-source card copies the entered URL and previews the exact clipboa
   assert.match(addGroup().textContent, /粘贴给 你的 AI 工具/);
   assert.doesNotMatch(copies[0], /^软件地址：/m);
   await click(byText('添加应用', addGroup()));
-  const source = 'https://github.com/example/disposable';
-  await change(dialog().querySelector('#add-application-link'), source);
-  await click(dialog().querySelector('.app-port-card'));
-  assert.ok(copies[1].endsWith('软件地址：' + source));
+  for (const source of ['https://github.com/jgraph/drawio', 'https://github.com/TianyiDataScience/my-own-app', 'https://github.com/Rice-run/perfect-pixels']) {
+    await change(dialog().querySelector('#add-application-link'), source);
+    await click(dialog().querySelector('.app-port-card'));
+    assert.equal(copies.at(-1), `${copies[0]}\n软件地址：${source}`);
+  }
+  const lastCopy = copies.at(-1);
   await click(byText('查看全文', dialog()));
   const field = document.querySelector('textarea[readonly]');
-  assert.equal(field.value, copies[1]);
+  assert.equal(field.value, lastCopy);
   await click(byText('复制全文', field.closest('[role=dialog]')));
-  assert.equal(copies[2], copies[1]);
+  assert.equal(copies.at(-1), lastCopy);
+  assert.equal(copies.length, 5);
 });
 
 test('Recommended apps show bundled logos on the empty home and in the add dialog', async () => {
