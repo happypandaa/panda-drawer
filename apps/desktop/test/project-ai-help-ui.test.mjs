@@ -418,16 +418,19 @@ function assertOverview(prompt) {
 }
 
 function assertPortingChoices(prompt) {
-  assert.match(prompt, /无写回.*文本框输入、页面内转换或下载.*不算写回.*纯网页能保留完整流程.*不加后台/);
-  assert.match(prompt, /有写回.*createWritable.*原路径.*下载兜底.*必须保留/);
-  assert.match(prompt, /未实测.*可写句柄.*按拿不到处理.*首选网页 \+ Node 24 后台/);
+  assert.match(prompt, /按源码二选一.*关键语句作证.*不加功能/);
+  assert.match(prompt, /仅输入、转换、读取或下载.*含同名.*保留原有选取和下载.*不改成写回或附件/);
+  assert.match(prompt, /纯网页能保留完整流程.*不加后台.*缺口另评估/);
+  assert.match(prompt, /有写回原件的分支.*createWritable.*写回原路径.*必须保留写回.*单文件.*下载兜底/);
+  assert.match(prompt, /目标窗口未实测可写句柄.*首选网页 \+ Node 24 后台/);
+  assert.match(prompt, /仅在需要写回原件时说明/);
   assert.match(prompt, /panda\.files 只管应用附件.*不能选取或写回外部原件/);
   assert.match(prompt, /child_process\.execFile.*系统对话框.*\/usr\/bin\/osascript.*AppKit NSOpenPanel/);
   assert.match(prompt, /Windows 仅在策略允许时评估 PowerShell\/WinForms.*不预设权限，不绕过策略/);
   assert.match(prompt, /后台弹窗.*用户选文件.*校验并保管获准路径/);
   assert.match(prompt, /网页只用会话 ID.*不传任意路径/);
   assert.match(prompt, /普通保存.*后台写回同一原件.*无需重选/);
-  assert.match(prompt, /另存为.*另选目标.*自动保存/);
+  assert.match(prompt, /有另存为才另选目标.*有自动保存才说明去向/);
   assert.match(prompt, /下载副本和 SDK 草稿不能替代写回.*降级须我同意/);
   assert.match(prompt, /监听获准目录.*批量转换所选文件.*退出即停/);
 }
@@ -476,16 +479,19 @@ test('The platform introduction explains open-source porting and can append a so
     for (const text of [english, review]) {
       assert.match(text, /Only backend enables one managed Node 24 backend.*development\.build builds only the page/);
       assert.doesNotMatch(text, /app reload|storage cleanup|WAL or SHM/);
-      assert.match(text, /Text input.*in-page conversions.*downloads alone do not write back.*Prefer web alone/);
-      assert.match(text, /writes back to external files.*preserve.*download fallback/);
-      assert.match(text, /Unless tested in the target window.*assume no writable handle.*web \+ Node 24 backend first/);
+      assert.match(text, /Cite the relevant code.*Add no features/);
+      assert.match(text, /Only input.*conversion.*reading.*downloads.*same name.*Keep file selection and downloads.*replace them with writeback or attachments/);
+      assert.match(text, /Prefer web alone if it preserves the workflow.*Assess gaps separately/);
+      assert.match(text, /writes back to the original.*createWritable.*original path.*Preserve it.*one file.*download fallback/);
+      assert.match(text, /Unless a writable handle was verified in the target window.*web \+ Node 24 backend first/);
+      assert.match(text, /For writeback only/);
       assert.match(text, /panda\.files only manages app attachments.*cannot pick or overwrite external originals/);
       assert.match(text, /child_process\.execFile.*osascript.*NSOpenPanel.*PowerShell\/WinForms.*only if policy permits/);
       assert.match(text, /Never assume permission or bypass policy/);
       assert.match(text, /backend opens the picker.*validates and keeps the authorized path/);
       assert.match(text, /session ID.*never an arbitrary path/);
       assert.match(text, /Save writes back.*backend.*same original without reselecting/);
-      assert.match(text, /Save As.*new target.*autosave/);
+      assert.match(text, /If supported, Save As.*new target.*autosave writes only if present/);
       assert.match(text, /download or SDK draft cannot replace in-place saving.*approval.*downgrade/);
       assert.match(text, /authorized folders.*batch-convert selected files.*shutdown/);
     }
