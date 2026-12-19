@@ -1,7 +1,7 @@
 //! Shared declaration-only source inspection; native callers provide bounded I/O.
 use super::SourceInspection;
 use crate::{
-    panda_manifest::{PandaManifest, PandaRuntime, MANIFEST_FILE},
+    panda_manifest::{PandaManifest, MANIFEST_FILE},
     ApiError,
 };
 use std::{fs, path::Path};
@@ -29,30 +29,27 @@ pub(super) fn inspect(
                 Ok(manifest) => match manifest.inspect_local(path) {
                     Ok(inspection) => {
                         result.name = Some(manifest.app.name.clone());
-                        match manifest.runtime() {
-                            PandaRuntime::Node => {
-                                result.kind = "node-service-source".into();
-                                result.next_step =
-                                    "prepare-node-runtime-before-registration".into();
-                            }
-                            PandaRuntime::Web => {
-                                result.kind = "web-source".into();
-                                result.requires_build = inspection["needsBuild"] == true;
-                                result.next_step = if result.requires_build {
-                                    "confirm-web-build-before-registration"
-                                } else {
-                                    "register-web-source"
-                                }
-                                .into();
-                                if inspection["entryMissing"] == true && !result.requires_build {
-                                    result.next_step = "review-and-adapt-source".into();
-                                    result.issues.push(ApiError::new(
-                                        "SOURCE_WEB_ENTRY_MISSING",
-                                        "web.entry：入口文件不存在，且未声明构建方式。",
-                                    ));
-                                }
-                            }
+                        result.kind = if manifest.has_backend() {
+                            "node-service-source"
+                        } else {
+                            "web-source"
                         }
+                        .into();
+                        result.requires_build = inspection["needsBuild"] == true;
+                        result.next_step = if result.requires_build {
+                            "confirm-web-build-before-registration"
+                        } else if inspection["entryMissing"] == true {
+                            result.issues.push(ApiError::new(
+                                "SOURCE_WEB_ENTRY_MISSING",
+                                "web.entry：入口文件不存在，且未声明构建方式。",
+                            ));
+                            "review-and-adapt-source"
+                        } else if manifest.has_backend() {
+                            "prepare-node-runtime-before-registration"
+                        } else {
+                            "register-web-source"
+                        }
+                        .into();
                     }
                     Err(error) => result.issues.push(ApiError::new(
                         "SOURCE_DECLARATION_INVALID",

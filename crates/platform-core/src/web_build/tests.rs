@@ -106,6 +106,27 @@ mod invocation {
     }
     const BUILD:&str="const fs=require('fs');fs.mkdirSync('../site',{recursive:true});fs.writeFileSync('../site/home.html','fresh files');";
     #[tokio::test]
+    async fn builds_web_entry_with_a_ready_backend_but_never_prepares_the_backend_entry() {
+        let fixture = Fixture::new(BUILD).await;
+        let path = fixture.root.join("panda.json");
+        let mut manifest: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        manifest["backend"] =
+            json!({"root":"server","entry":"main.mjs","nodeMajor":24,"protocolVersion":1});
+        fs::write(path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+        let backend = fixture.root.join("server/main.mjs");
+        fs::create_dir(backend.parent().unwrap()).unwrap();
+        fs::write(&backend, "throw Error('do not run')").unwrap();
+        let result = WebBuildRunner::run(fixture.target(), fixture.context)
+            .await
+            .unwrap();
+        assert_eq!(result.entry, fixture.root.join("site/home.html"));
+        assert_eq!(
+            fs::read_to_string(backend).unwrap(),
+            "throw Error('do not run')"
+        );
+    }
+
+    #[tokio::test]
     async fn uses_declared_script_and_original_source_without_output_arguments_or_control_files() {
         let fixture = Fixture::new(BUILD).await;
         let target = fixture.target();

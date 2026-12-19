@@ -89,6 +89,12 @@ async fn fixture(kind: &str) -> Fixture {
         )
         .unwrap();
     }
+    if kind == "prebuilt" {
+        let path = author.join("panda.json");
+        let mut manifest: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        manifest["development"] = json!({"build":{"kind":"npm","script":"build"}});
+        atomic_json(&path, &manifest).unwrap();
+    }
     if kind == "missing-build" {
         // Node has no development declaration: required runtime entry files
         // must be present before dependency preparation or registration.
@@ -100,6 +106,11 @@ async fn fixture(kind: &str) -> Fixture {
         if kind != "web-prebuilt" && kind != "web-no-build" {
             manifest["development"] =
                 json!({"sourceDir":".","build":{"kind":"npm","script":"build"}});
+        }
+        if kind == "web-build-with-backend" {
+            let original: Value =
+                serde_json::from_slice(&fs::read(author.join("panda.json")).unwrap()).unwrap();
+            manifest["backend"] = original["backend"].clone();
         }
         atomic_json(&author.join("panda.json"), &manifest).unwrap();
         atomic_json(&author.join("package.json"), &package).unwrap();
@@ -157,8 +168,12 @@ exec /bin/sh "$@"
 if [ "$1" = --version ]; then printf '11.9.0\n'; exit 0; fi
 for argument do
  case "$argument" in
- ci) printf 'installed' > disposable-ci-marker;;
- run) {failure};;
+ ci)
+    case "$*" in
+      *--omit=dev*--ignore-scripts*) printf 'runtime\n' >> disposable-ci-marker;;
+      *) printf 'build\n' >> disposable-ci-marker;;
+    esac;;
+ run) printf 'script\n' >> disposable-ci-marker; {failure};;
  esac
 done
 "##
@@ -1510,11 +1525,9 @@ async fn prebuilt_runtime_files_do_not_execute_repository_build_scripts() {
         result.task
     );
     assert!(!f._temporary.path().join("must-never-run").exists());
-    assert!(result
-        .source_path
-        .unwrap()
-        .join("server/main.mjs")
-        .is_file());
+    let root = result.source_path.unwrap();
+    assert!(root.join("server/main.mjs").is_file());
+    assert!(root.join("node_modules/disposable-import-marker").is_file());
     f.manager.shutdown().await;
     f.tasks.shutdown().await;
 }
@@ -1857,7 +1870,16 @@ async fn existing_web_entry_registers_without_build_or_node_and_restarts_dedupli
 
 #[tokio::test]
 async fn web_missing_entry_waits_persistently_and_builds_only_after_explicit_confirmation() {
-    let f = fixture("web-build").await;
+    check_confirmed_web_build("web-build", "build\nscript\n").await;
+}
+
+#[tokio::test]
+async fn backend_with_missing_web_entry_prepares_runtime_dependencies_after_confirmed_build() {
+    check_confirmed_web_build("web-build-with-backend", "build\nscript\nruntime\n").await;
+}
+
+async fn check_confirmed_web_build(kind: &str, expected_invocations: &str) {
+    let f = fixture(kind).await;
     f.manager
         .start(f.apps.clone(), f.input.clone(), f.stop.subscribe())
         .await
@@ -1895,7 +1917,10 @@ async fn web_missing_entry_waits_persistently_and_builds_only_after_explicit_con
         completed.task
     );
     assert_eq!(completed.source_path, waiting.source_path);
-    assert!(root.join("disposable-ci-marker").is_file());
+    assert_eq!(
+        fs::read_to_string(root.join("disposable-ci-marker")).unwrap(),
+        expected_invocations
+    );
     assert_eq!(
         fs::read_to_string(root.join("dist/index.html")).unwrap(),
         "confirmed build page"

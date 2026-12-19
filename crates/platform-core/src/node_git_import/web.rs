@@ -82,6 +82,16 @@ impl NodeGitImportManager {
                 "web.entry 不存在，且未声明 development.build；尚未登记，请让 AI 准备入口后重试。",
             ));
         }
+        // Check the package/lock before asking to run repository code. When
+        // building, install runtime dependencies last: web npm ci can replace
+        // the backend's node_modules when both use the project root.
+        let needs_build = inspection["needsBuild"] == true;
+        let has_dependencies =
+            manifest.has_backend() && dependency_root(&root, &manifest)?.is_some();
+        if has_dependencies && !needs_build {
+            self.prepare_backend_dependencies(j, &root, &manifest, &stop, &cancel)
+                .await?;
+        }
         let web_id = j.app_id.clone();
         *scope._web_lease.lock().unwrap() = Some(self.store.reserve_task(&web_id, &j.task_id)?);
         j.web_project_id = Some(web_id.clone());
@@ -101,7 +111,7 @@ impl NodeGitImportManager {
                 .release_imported_source(&j.app_id, &root, &identity)?;
         }
         check(&stop, &cancel)?;
-        if inspection["entryMissing"] == true {
+        if needs_build {
             let development = manifest
                 .development
                 .as_ref()
@@ -165,7 +175,7 @@ impl NodeGitImportManager {
             WebBuildRunner::run(
                 WebBuildTarget {
                     project_root: root.clone(),
-                    manifest,
+                    manifest: manifest.clone(),
                 },
                 WebBuildContext {
                     environment: self.tasks.environment().clone(),
@@ -181,6 +191,12 @@ impl NodeGitImportManager {
                 },
             )
             .await?;
+            if has_dependencies {
+                check(&stop, &cancel)?;
+                self.verify_web_source(j)?;
+                self.prepare_backend_dependencies(j, &root, &manifest, &stop, &cancel)
+                    .await?;
+            }
         }
         check(&stop, &cancel)?;
         self.verify_web_source(j)?;

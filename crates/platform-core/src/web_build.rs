@@ -5,7 +5,7 @@ use crate::{
     owned_process::{
         IoPlan, OwnedCommand, OwnedProcessRegistry, ProcessOptions, ProcessPhase, ProcessPipes,
     },
-    panda_manifest::{BuildDecl, PandaManifest, PandaRuntime},
+    panda_manifest::{BuildDecl, PandaManifest},
     process_diagnostics::ProcessDiagnostics,
     ApiError,
 };
@@ -60,9 +60,8 @@ impl WebBuildRunner {
             .manifest
             .validate()
             .map_err(|error| invalid(&error.to_string()))?;
-        if target.manifest.runtime() != PandaRuntime::Web {
-            return Err(invalid("Node 项目不使用平台构建。"));
-        }
+        // development.build only prepares the web entry. A declared backend
+        // still needs a runnable entry before any build script is allowed.
         target
             .manifest
             .inspect(&target.project_root)

@@ -101,11 +101,28 @@ fn local_inspection_is_metadata_only_and_does_not_register_or_read_secrets() {
         "throw new Error('must not run');",
     )
     .unwrap();
-    fs::write(root.join("panda.json"),serde_json::to_vec(&json!({"manifestVersion":2,"app":{"name":"Disposable Node","version":"1.0.0"},"web":{"root":"public","entry":"index.html"},"backend":{"root":"server","entry":"managed.mjs","protocolVersion":1,"nodeMajor":24}})).unwrap()).unwrap();
-    assert_eq!(
-        inspect_directory(&root).unwrap().kind,
-        "node-service-source"
-    );
+    let manifest = json!({
+        "manifestVersion":2,
+        "app":{"name":"Disposable Node","version":"1.0.0"},
+        "web":{"root":"public","entry":"index.html"},
+        "backend":{"root":"server","entry":"managed.mjs","protocolVersion":1,"nodeMajor":24},
+        "development":{"build":{"kind":"npm","script":"build"}}
+    });
+    fs::write(
+        root.join("panda.json"),
+        serde_json::to_vec(&manifest).unwrap(),
+    )
+    .unwrap();
+    let ready = inspect_directory(&root).unwrap();
+    assert_eq!(ready.kind, "node-service-source");
+    assert!(!ready.requires_build);
+    assert_eq!(ready.next_step, "prepare-node-runtime-before-registration");
+    fs::remove_file(root.join("public/index.html")).unwrap();
+    let missing = inspect_directory(&root).unwrap();
+    assert_eq!(missing.kind, "node-service-source");
+    assert!(missing.requires_build);
+    assert_eq!(missing.next_step, "confirm-web-build-before-registration");
+    assert!(!root.join("must-not-run").exists());
     assert!(!root.join("configuration").exists());
     assert!(inspect_directory(Path::new("relative")).is_err());
 }

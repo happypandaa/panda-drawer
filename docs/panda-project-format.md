@@ -109,7 +109,7 @@ agent、SDK 与后台可共用 `data/main.sqlite`，每个连接先设置 5000 m
 }
 ```
 
-前后端入口和运行依赖须提前准备；后台是固定 Node 24 可直接执行的 JavaScript，遵守 initialize／ready、健康检查、ping／pong、shutdown／stopping 协议。stdout 只输出协议消息，普通日志写 stderr。`backend.apiPrefixes` 声明网页转发到后台的业务前缀，省略时为 `/api`、`/tts`；任何以 `/_platform` 开头的前缀均禁止，平台保留这些 SDK、配置和会话接口。
+后台入口须提前准备。通过 Git 添加时，建议随仓库提交构建好的网页。若缺少网页入口且有构建声明，用户确认后平台可以先构建网页，再准备后台运行依赖。后台是固定 Node 24 可直接执行的 JavaScript，遵守 initialize／ready、健康检查、ping／pong、shutdown／stopping 协议。stdout 只输出协议消息，普通日志写 stderr。`backend.apiPrefixes` 声明网页转发到后台的业务前缀，省略时为 `/api`、`/tts`；任何以 `/_platform` 开头的前缀均禁止，平台保留这些 SDK、配置和会话接口。
 
 `development`、`platform.sdkApiVersion`、`documentation.database`、`runtimeRequirements` 有无后台均可声明。`development.build` 只构建网页，不准备后台运行文件。本地添加不安装依赖，启动不构建。协议和约束见 [skill](../skills/local-projects-app/SKILL.md)。
 

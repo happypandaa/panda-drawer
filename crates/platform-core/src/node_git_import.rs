@@ -1092,60 +1092,68 @@ impl NodeGitImportManager {
         j.has_backend = Some(manifest.has_backend());
         j.manifest_digest = Some(format!("{:x}", Sha256::digest(&bytes)));
         self.save(j)?;
-        if manifest.has_backend() {
-            self.phase(j, "dependencies")?;
-            let operation = self
-                .paths
-                .data_root()
-                .join("onboarding/imports")
-                .join(&j.task_id);
-            self.ownership().record_onboarding(&j.app_id, &j.task_id)?;
-            private_dir(&operation)?;
-            self.ownership().record_onboarding(&j.app_id, &j.task_id)?;
-            j.temporary.insert(operation.clone(), capture(&operation)?);
-            self.save(j)?;
-            let npm = operation.join("npm");
-            private_dir(&npm)?;
-            let dependency_scope = Arc::new(ImportScope {
-                _lease: self.store.reserve_task(
-                    &format!("node-import-dependencies:{}", j.app_id),
-                    &j.task_id,
-                )?,
-                _web_lease: Mutex::new(None),
-                _operation: None,
-            });
-            let processes = NodeProcessScope::new(
-                self.store
-                    .processes()
-                    .with_writer_owner(crate::durable_writer::WriterOwner::node(
-                        self.paths.data_root(),
-                        &j.app_id,
-                    )?),
-                dependency_scope,
-            )
-            .with_operation(&npm)?;
-            if dependency_root(&root, &manifest)?.is_some() {
-                let tools = self
-                    .tasks
-                    .environment()
-                    .with_process_registry(processes.processes.clone())
-                    .resolve_with_keepalive(processes.owner.clone())
-                    .await
-                    .map_err(NodeProcessScope::resolution_error)?;
-                prepare_dependencies(
-                    &root,
-                    &manifest,
-                    &npm,
-                    &tools,
-                    &DependencyControl::new(stop.clone(), cancel.clone()),
-                    processes,
-                )
-                .await?;
-            }
-        }
         self.run_web(j, manifest, &source, stop, cancel, scope)
             .await
     }
+
+    async fn prepare_backend_dependencies(
+        &self,
+        j: &mut Journal,
+        root: &Path,
+        manifest: &PandaManifest,
+        stop: &watch::Receiver<bool>,
+        cancel: &watch::Receiver<bool>,
+    ) -> Result<()> {
+        self.phase(j, "dependencies")?;
+        let operation = self
+            .paths
+            .data_root()
+            .join("onboarding/imports")
+            .join(&j.task_id);
+        self.ownership().record_onboarding(&j.app_id, &j.task_id)?;
+        private_dir(&operation)?;
+        self.ownership().record_onboarding(&j.app_id, &j.task_id)?;
+        j.temporary.insert(operation.clone(), capture(&operation)?);
+        self.save(j)?;
+        let npm = operation.join("npm");
+        private_dir(&npm)?;
+        let dependency_scope = Arc::new(ImportScope {
+            _lease: self.store.reserve_task(
+                &format!("node-import-dependencies:{}", j.app_id),
+                &j.task_id,
+            )?,
+            _web_lease: Mutex::new(None),
+            _operation: None,
+        });
+        let processes = NodeProcessScope::new(
+            self.store
+                .processes()
+                .with_writer_owner(crate::durable_writer::WriterOwner::node(
+                    self.paths.data_root(),
+                    &j.app_id,
+                )?),
+            dependency_scope,
+        )
+        .with_operation(&npm)?;
+        let tools = self
+            .tasks
+            .environment()
+            .with_process_registry(processes.processes.clone())
+            .resolve_with_keepalive(processes.owner.clone())
+            .await
+            .map_err(NodeProcessScope::resolution_error)?;
+        prepare_dependencies(
+            root,
+            manifest,
+            &npm,
+            &tools,
+            &DependencyControl::new(stop.clone(), cancel.clone()),
+            processes,
+        )
+        .await?;
+        Ok(())
+    }
+
     fn capture_temporary(&self, j: &mut Journal) -> Result<()> {
         // The ownership ledger was written before creating these locations.
         let paths = self.ownership().owned_paths(&j.app_id)?;
