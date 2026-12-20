@@ -167,9 +167,35 @@ export async function verifyDevelopmentGit(root) {
     templatesPath: path.join(root, 'share/git-core/templates'), gitVersion: DEVELOPMENT_GIT_RELEASE.gitVersion, tree: actual };
 }
 
-// This exact recipe ships with the complete, original upstream source archive.
+// Probe the same isolated environment used by make. An Xcode upgrade can
+// change the default compiler while the matching standalone CLT is still installed.
+const commandLineTools = '/Library/Developer/CommandLineTools';
+async function localBuildRecipe(env) {
+  const { build } = DEVELOPMENT_GIT_RELEASE;
+  for (const useCommandLineTools of [false, true]) {
+    const options = {
+      env: useCommandLineTools ? { ...env, DEVELOPER_DIR: commandLineTools } : env,
+      timeout: 10_000, maxBuffer: 64 * 1024,
+    };
+    const output = async (tool, ...args) => (await execute('/usr/bin/' + tool, args, options)).stdout.trim();
+    try {
+      if ((await output('clang', '--version')).split('\n')[0] === build.clang
+          && await output('xcrun', '--sdk', 'macosx', '--show-sdk-version') === build.sdk
+          && JSON.parse(await output('ld', '-version_details')).version === build.linker
+          && (await output('make', '--version')).split('\n')[0] === build.make) {
+        return developmentGitBuildRecipe({ useCommandLineTools });
+      }
+    } catch {
+      // The selected installation may be missing, incomplete or unavailable.
+    }
+  }
+  throw new Error(`Git requires ${build.clang}, SDK ${build.sdk}, ld ${build.linker} and ${build.make}. Check Xcode or Command Line Tools.`);
+}
+
+// The shipped recipe stays independent of the build host. Only the local
+// invocation selects the matching installation inside the clean environment.
 // It is a developer build tool. Installed Git itself has no Xcode dependency.
-export function developmentGitBuildRecipe() {
+export function developmentGitBuildRecipe({ useCommandLineTools = false } = {}) {
   return Buffer.from(`#!/bin/sh
 set -eu
 if [ "$#" -ne 2 ]; then echo "Usage: build-git.sh <extracted-source> <new-build-output>" >&2; exit 2; fi
@@ -180,7 +206,7 @@ if [ -e "$output" ] || [ -L "$output" ]; then echo "Build output already exists"
 /bin/mkdir -m 700 "$output"
 /bin/mkdir -m 700 "$output/home" "$output/tmp"
 build() {
-  /usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME="$output/home" TMPDIR="$output/tmp" LC_ALL=C \\
+  /usr/bin/env -i ${useCommandLineTools ? `DEVELOPER_DIR=${commandLineTools} ` : ''}PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME="$output/home" TMPDIR="$output/tmp" LC_ALL=C \\
     GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 \\
     GIT_CEILING_DIRECTORIES="$output" MACOSX_DEPLOYMENT_TARGET=15.0 \\
     /usr/bin/make -C "$source_dir" -j4 prefix=/private-development-git RUNTIME_PREFIX=YesPlease \\
@@ -411,7 +437,7 @@ export async function prepareDevelopmentGit({ outputDir, cacheDir } = {}) {
     // aliases. They stay inside this owned build tree; no links enter the payload.
     await execute('/usr/bin/tar', ['-xJf', buildArchive, '-C', buildStage], { env, timeout: 30_000, maxBuffer: 64 * 1024 });
     const recipe = path.join(buildStage, 'build-git.sh');
-    await writeFile(recipe, developmentGitBuildRecipe(), { flag: 'wx', mode: 0o700 });
+    await writeFile(recipe, await localBuildRecipe(env), { flag: 'wx', mode: 0o700 });
     const source = path.join(buildStage, DEVELOPMENT_GIT_RELEASE.source.archiveRoot);
     const buildOutput = path.join(buildStage, 'build-output');
     await runBuild(recipe, source, buildOutput, env);

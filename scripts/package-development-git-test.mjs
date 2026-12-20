@@ -79,6 +79,14 @@ test('Git source disclosure records the pinned build tools while retaining the m
   assert.match(developmentGitBuildRecipe().toString(), /CFLAGS=-O2 -mmacosx-version-min=15\.0/);
 });
 
+test('selecting standalone Command Line Tools only changes the local make environment', () => {
+  const shipped = developmentGitBuildRecipe().toString();
+  const local = developmentGitBuildRecipe({ useCommandLineTools: true }).toString();
+  assert.ok(!shipped.includes('DEVELOPER_DIR'));
+  assert.match(local, /env -i DEVELOPER_DIR=\/Library\/Developer\/CommandLineTools PATH=/);
+  assert.equal(local.replace('DEVELOPER_DIR=/Library/Developer/CommandLineTools ', ''), shipped);
+});
+
 test('Git tree digest sorts UTF-8 paths and binds file names, lengths and contents', () => {
   const entries = [
     ['中 文', Buffer.from('unicode')],
