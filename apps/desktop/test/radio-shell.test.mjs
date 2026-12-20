@@ -182,8 +182,14 @@ for (const [platformName, target, linkLabel, otherLabel, migrationAvailable] of 
 ]) {
   test(`${platformName} Git addition labels its existing storage link accurately without changing its destination`, async () => {
     const platformBootstrap = { ...bootstrap, platform: { build: { target } } };
-    const calls = await setup({ overrides: { bootstrap_info: () => platformBootstrap } });
+    const url = 'https://github.com/disposable/storage-link';
+    const calls = await setup({ overrides: { bootstrap_info: () => platformBootstrap, environment_git_source_inspect: () => inspectionApp(url),
+      node_git_import_start: () => { throw { code: 'SOURCE_URL_INVALID', message: 'fixture failure before download', details: { operationOutcome: 'not_started' } }; } } });
+    // The link form is reached by going back after an addition that never started.
     await click(byText('粘贴 GitHub / Gitee 链接', welcomeLinks()));
+    await checkLink(url);
+    await addCheckedApp(/返回填写/);
+    await click(byText('返回填写', document.querySelector('.source-acquisition-modal')));
     const sourceDialog = document.querySelector('.source-acquisition-modal');
     assert.ok(byText(linkLabel, sourceDialog));
     assert.equal(byText(otherLabel, sourceDialog), undefined);
@@ -193,7 +199,7 @@ for (const [platformName, target, linkLabel, otherLabel, migrationAvailable] of 
     const location = document.querySelector('.workspace-location-card');
     assert.ok(location.textContent.includes(bootstrap.workspaceRoot));
     assert.equal(Boolean(byText('更换位置', location)), migrationAvailable);
-    assert.equal(calls.some(([command]) => /^(node_git_import_start|source_acquire|source_capture|workspace_migrate|choose_path)$/.test(command)), false);
+    assert.equal(calls.some(([command]) => /^(source_acquire|source_capture|workspace_migrate|choose_path)$/.test(command)), false);
   });
 }
 
@@ -364,31 +370,97 @@ test('The local-folder filter follows ownership and returns to All when the last
   assert.equal(localFilter().getAttribute('aria-pressed'), 'false');
 });
 
-test('The open-source card copies the entered URL and previews the exact clipboard text', async () => {
+const inspectionApp = (url, extra = {}) => ({ url: url.replace(/\/?$/, '').replace(/(\.git)?$/, '.git'), provider: 'github', state: 'app', problem: null, checkedAt: '2026-12-20T00:00:00Z',
+  app: { app: { name: 'Disposable Git app', description: 'Fixture description' }, localization: null, hasBackend: true, agent: false, settings: [{ name: 'KEY', label: 'Fixture key', required: true, secret: true, hasDefault: false }] }, ...extra });
+async function checkLink(url, settle = true) {
+  await change(dialog().querySelector('#add-application-link'), url);
+  await click(byText('添加', dialog()));
+  if (settle) await settleLinkCheck();
+}
+async function addCheckedApp(expected) {
+  await click(byText('添加', dialog().querySelector('.app-link-result')));
+  // The add flow starts on a timer after it opens.
+  for (let attempt = 0; attempt < 50 && !expected.test(dialog()?.textContent ?? ''); attempt++) await act(async () => new Promise(done => setTimeout(done, 5)));
+}
+/** The check answers asynchronously; wait until its result (or the next flow) is on screen. */
+async function settleLinkCheck() {
+  for (let attempt = 0; attempt < 50 && document.querySelector('.app-link-status'); attempt++) await act(async () => new Promise(done => setTimeout(done, 5)));
+  await act(async () => new Promise(done => setTimeout(done, 0)));
+}
+
+test('A pasted link is checked first and a Panda Drawer app shows a preview before downloading', async () => {
+  const url = 'https://github.com/disposable/preview-app';
+  let resolve;
+  const calls = await setup({ overrides: { environment_git_source_inspect: () => new Promise(done => { resolve = done; }) } });
+  await click(byText('添加应用', addGroup()));
+  assert.equal(dialog().querySelector('.app-port-card'), null, 'The porting card is replaced by the link check');
+  await checkLink(url, false);
+  assert.deepEqual(calls.find(([command]) => command === 'environment_git_source_inspect')[1], { input: { url } });
+  assert.match(dialog().textContent, /正在看看这个链接里是什么软件/);
+  assert.equal(dialog().querySelector('#add-application-link').disabled, true);
+  await act(async () => resolve(inspectionApp(url)));
+  await settleLinkCheck();
+  const result = dialog().querySelector('.app-link-result');
+  assert.match(result.textContent, /小抽屉应用，可以直接添加/);
+  assert.match(result.textContent, /Disposable Git app/);
+  assert.match(result.textContent, /需要填写 1 项设置/);
+  assert.match(result.textContent, /Fixture key（必填）/);
+  assert.equal(calls.some(([command]) => command === 'node_git_import_start'), false, 'Nothing downloads before the user adds it');
+  await click(byText('换一个链接', dialog()));
+  assert.equal(dialog().querySelector('#add-application-link').value, url, 'Changing the link keeps what was typed');
+  assert.ok(dialog().querySelector('.app-recommendations, .app-library-alternatives'));
+});
+
+test('An ordinary open-source link offers the AI porting handoff with the repository URL', async () => {
   const copies = [];
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async value => copies.push(value) } });
-  await setup();
-  await click(byText('复制平台介绍', addGroup()));
-  assert.match(addGroup().textContent, /粘贴给 你的 AI 工具/);
-  assert.doesNotMatch(copies[0], /^软件地址：/m);
+  const url = 'https://github.com/jgraph/drawio';
+  const calls = await setup({ overrides: { environment_git_source_inspect: () => ({ url: `${url}.git`, provider: 'github', state: 'not-app', app: null, problem: null, checkedAt: '2026-12-20T00:00:00Z' }) } });
   await click(byText('添加应用', addGroup()));
-  for (const source of ['https://github.com/jgraph/drawio', 'https://github.com/TianyiDataScience/my-own-app', 'https://github.com/Rice-run/perfect-pixels']) {
-    await change(dialog().querySelector('#add-application-link'), source);
-    await click(dialog().querySelector('.app-port-card'));
-    assert.equal(copies.at(-1), `${copies[0]}\n软件地址：${source}`);
-  }
-  const lastCopy = copies.at(-1);
-  assert.match(lastCopy, /无写回分支.*网页能保留流程.*不加后台/);
-  assert.match(lastCopy, /未实测.*可写句柄按不可用处理.*任一分支写回原件.*首句用「推荐网页 \+ Node 24 后台」.*排除纯网页和先试后定/);
-  assert.match(lastCopy, /child_process\.execFile.*NSOpenPanel/);
-  assert.match(lastCopy, /会话 ID.*不传任意路径/);
-  assert.match(lastCopy, /普通保存.*写回同一原件.*无需重选/);
-  await click(byText('查看全文', dialog()));
-  const field = document.querySelector('textarea[readonly]');
-  assert.equal(field.value, lastCopy);
-  await click(byText('复制全文', field.closest('[role=dialog]')));
-  assert.equal(copies.at(-1), lastCopy);
-  assert.equal(copies.length, 5);
+  await checkLink(url);
+  const result = dialog().querySelector('.app-link-result');
+  assert.match(result.textContent, /它还不是小抽屉应用，可以让你的 AI 改造/);
+  assert.match(result.textContent, /AI 先读懂这个软件.*你同意后它才动手.*改好后出现在「我的应用」里/);
+  await click(byText('复制提示词', result));
+  const prompt = copies.at(-1);
+  assert.match(prompt, /这个仓库还不是小抽屉应用（根目录没有 panda\.json）/);
+  assert.ok(prompt.includes(`${url}.git`));
+  assert.match(prompt, /app reserve --json/);
+  assert.match(prompt, /可写句柄按不可用处理/);
+  assert.equal(calls.some(([command]) => command === 'node_git_import_start'), false);
+});
+
+test('A broken manifest asks the AI to fix it, and an unfinished check can still add directly', async () => {
+  const url = 'https://github.com/disposable/broken-app';
+  let mode = 'invalid';
+  const calls = await setup({ overrides: {
+    environment_git_source_inspect: () => { if (mode === 'invalid') return { url: `${url}.git`, provider: 'github', state: 'invalid-manifest', app: null, problem: 'manifestVersion：仅支持版本 2', checkedAt: '2026-12-20T00:00:00Z' }; throw { code: 'GIT_REMOTE_CHECK_TIMEOUT', message: '远端检查超过 20 秒限制，请稍后重试。' }; },
+    node_git_import_start: () => ({ taskId: 'task_direct', projectId: null, type: 'nodeGitImport', status: 'running', final: false, phase: 'downloading', result: null, error: null }),
+    node_git_import_status: () => ({ task: { taskId: 'task_direct', projectId: null, type: 'nodeGitImport', status: 'running', final: false, phase: 'downloading', result: null, error: null }, appId: null, sourcePath: null, commitState: 'none', cleanupPending: false, remainingPaths: [], app: null }),
+  } });
+  await click(byText('添加应用', addGroup()));
+  await checkLink(url);
+  assert.match(dialog().textContent, /这是小抽屉应用，但它的应用说明有问题/);
+  assert.match(dialog().querySelector('.app-link-details').textContent, /manifestVersion/);
+  mode = 'timeout';
+  await click(byText('换一个链接', dialog()));
+  await click(byText('添加', dialog()));
+  await settleLinkCheck();
+  assert.match(dialog().textContent, /检查超时了/);
+  assert.doesNotMatch(dialog().textContent, /20 秒限制/, 'The native message is replaced by plain words');
+  await click(byText('直接添加', dialog()));
+  for (let attempt = 0; attempt < 50 && !calls.some(([command]) => command === 'node_git_import_start'); attempt++) await act(async () => new Promise(done => setTimeout(done, 5)));
+  assert.equal(calls.filter(([command]) => command === 'node_git_import_start').length, 1);
+});
+
+test('A link that is already added skips the check and goes to the add flow', async () => {
+  const url = 'https://github.com/example/notes';
+  const existing = { id: 'existing-git-fixture', name: 'Existing notes', ownership: 'platform', projectRoot: '/disposable/notes', documentEpoch: 'epoch', description: '', state: 'ready', issues: [], manifest: null, gitSource: { url: `${url}.git`, branch: null } };
+  const calls = await setup({ projects: [existing], overrides: { node_git_import_start: () => { throw new Error('unexpected'); } } });
+  await click(byText('添加应用', addGroup()));
+  await checkLink(url);
+  assert.equal(calls.some(([command]) => command === 'environment_git_source_inspect'), false);
+  assert.match(dialog().textContent, /已经添加过/);
 });
 
 test('Recommended apps show bundled logos on the empty home and in the add dialog', async () => {
@@ -432,8 +504,9 @@ async function completedGitImport() {
    nodes=[currentApp];return currentApp;
   },
   app_open:args=>{assert.deepEqual(args,{appId:app.id});return {state:'opened',projectId:app.id,target:'desktop',reused:false};},
+  environment_git_source_inspect:({input})=>inspectionApp(input.url),
  }});
- await click(byText('粘贴 GitHub / Gitee 链接',welcomeLinks()));await change(document.getElementById('git-import-url'),source.url);await click(byText('开始添加',dialog()));assert.match(dialog().textContent,/已添加「Disposable Git app」/);
+ await click(byText('粘贴 GitHub / Gitee 链接',welcomeLinks()));await checkLink(source.url);await addCheckedApp(/已添加「Disposable Git app」/);assert.match(dialog().textContent,/已添加「Disposable Git app」/);
  assert.equal(acquisitions,1);return {calls,source,app,removeFromList:()=>{nodes=[];}};
 }
 
@@ -447,12 +520,12 @@ test('A completed Git addition closes its session and reopens a fresh form after
   assert.equal(document.querySelector('.radio-task-button') === null, true, 'Completed history does not keep a task entry visible');
   await click(byText('粘贴 GitHub / Gitee 链接', welcomeLinks()));
   assert.equal(dialog().querySelector('h2').textContent, '添加应用');
-  assert.equal(document.getElementById('git-import-url')?.value, '');
-  assert.ok(byText('开始添加', dialog()));
+  assert.equal(document.getElementById('add-application-link')?.value, '');
+  assert.ok(byText('添加', dialog()));
   assert.doesNotMatch(dialog().textContent, /已添加「|临时文件已清理/);
   assert.equal(fixture.calls.filter(([command]) => command === 'node_git_import_start').length, 1, 'Reopening is not a new submission');
-  await change(document.getElementById('git-import-url'), fixture.source.url);
-  await click(byText('开始添加', dialog()));
+  await checkLink(fixture.source.url);
+  await addCheckedApp(/已添加「Disposable Git app」|这个仓库已经添加过/);
   assert.equal(fixture.calls.filter(([command]) => command === 'node_git_import_start').length, 2, 'A removed app must not survive in the cached duplicate-repository check');
   assert.doesNotMatch(dialog().textContent, /这个仓库已经添加过/);
 });

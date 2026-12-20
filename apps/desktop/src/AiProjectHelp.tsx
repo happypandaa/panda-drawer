@@ -17,11 +17,13 @@ let clipboardQueue = Promise.resolve();
 const MAX_HANDOFF_TEXT = 20000;
 const repositoryName = (url?: string) => url?.replace(/\.git$/i, '').replace(/\/+$/, '').split('/').pop()?.slice(0, 200) || undefined;
 
-export function AiProjectHelp({ context, label, disabled = false, className = 'text-button' }: {
+export function AiProjectHelp({ context, label, disabled = false, className = 'text-button', onHandedOff }: {
   context: ProjectAiHelpContext;
   label?: string;
   disabled?: boolean;
   className?: string;
+  /** Called after the prompt went to an already chosen AI tool. */
+  onHandedOff?: () => void;
 }) {
   const platform = useFrontendPlatform();
   const ai = useAiTools();
@@ -72,7 +74,8 @@ export function AiProjectHelp({ context, label, disabled = false, className = 't
   const handoffReady = platform.aiHandoffAvailable && ai.enabled;
   const directHandoff = handoffReady && !evaluation && (context.mode === 'start-failed' ? Boolean(context.appId) : Boolean(context.sourcePath || context.sourceKind === 'git'));
   const triggerLabel = directHandoff
-    ? context.sourceKind === 'local' ? t('告诉 {tool} 怎么处理', { tool: ai.buttonTool }) : t('告诉 {tool} 出了什么问题', { tool: ai.buttonTool })
+    ? context.mode === 'port' ? t('告诉 {tool} 改造它', { tool: ai.buttonTool })
+      : context.sourceKind === 'local' ? t('告诉 {tool} 怎么处理', { tool: ai.buttonTool }) : t('告诉 {tool} 出了什么问题', { tool: ai.buttonTool })
     : label ?? (evaluation ? handoffReady && ai.buttonTool !== 'AI' ? t('不确定能不能用？问问 {tool}', { tool: ai.buttonTool }) : t('不确定能不能用？问问你的 AI 工具') : t("复制提示词"));
 
   useEffect(() => {
@@ -153,7 +156,7 @@ export function AiProjectHelp({ context, label, disabled = false, className = 't
         return;
       }
       let folderContext = context;
-      let entry = 'add-failed-folder';
+      let entry = context.mode === 'port' ? 'add-port-folder' : 'add-failed-folder';
       if (!context.sourcePath) {
         // The failed link has no folder yet: reuse the platform's reservation.
         let reserved: { id: string; path: string };
@@ -162,12 +165,15 @@ export function AiProjectHelp({ context, label, disabled = false, className = 't
         if (!current()) return;
         reservation.current = reserved;
         folderContext = { ...context, reservation: reserved };
-        entry = 'add-failed-link';
+        entry = context.mode === 'port' ? 'add-port-link' : 'add-failed-link';
       }
       const directory = folderContext.sourcePath ?? folderContext.reservation!.path;
       const handoffText = buildProjectAiPrompt(folderContext, { aiKind: 'local', target: directory, skillPath, cliPath });
       if ([...handoffText].length > MAX_HANDOFF_TEXT) { showDialog(); return; }
+      // Without a chosen tool, handoff first opens the chooser and continues there.
+      const chosen = Boolean(ai.selectedTool);
       await ai.handoff({ sourcePath: directory, appName, text: handoffText, entry });
+      if (chosen && current()) onHandedOff?.();
     });
   }
   function evaluateWithTool() {
@@ -213,7 +219,7 @@ export function AiProjectHelp({ context, label, disabled = false, className = 't
   return <>
     <button type="button" className={className} disabled={locked} onClick={openHelp}>{directHandoff ? <ExternalLink size={15} /> : <Sparkles size={15} />}{pending === 'handoff' ? t('正在打开…') : t(triggerLabel)}</button>
     {directHandoff && <button type="button" className="text-button project-ai-copy-only" disabled={locked} onClick={() => { openCopyDialog(); const initialText = buildProjectAiPrompt(context, { aiKind: 'local', target: context.sourcePath ?? context.url, skillPath, cliPath }); void run('copy', async current => { if (await copy(initialText, current) && current()) setNotice(t("已复制。粘贴给 AI，先看结论和下一步；复制提示词不会自动修改应用。")); }); }}><Copy size={15} />{t('复制提示词')}</button>}
-    {open && <Modal title={evaluation ? t('问问 {tool} 能不能用', { tool: ai.buttonTool }) : t('告诉 {tool} 出了什么问题', { tool: ai.buttonTool })} description={evaluation ? t("复制一份提示词，发给你的 AI 工具。小抽屉不会替你发送，也不会上传应用。") : t("提示词里已经带上出错信息，AI 会先查原因，再告诉你怎么改。小抽屉不会替你发送，也不会上传应用。")} onClose={close} closeDisabled={pending !== null} className="project-ai-help-modal">
+    {open && <Modal title={evaluation ? t('问问 {tool} 能不能用', { tool: ai.buttonTool }) : context.mode === 'port' ? t('让 {tool} 改造这个软件', { tool: ai.buttonTool }) : t('告诉 {tool} 出了什么问题', { tool: ai.buttonTool })} description={evaluation ? t("复制一份提示词，发给你的 AI 工具。小抽屉不会替你发送，也不会上传应用。") : context.mode === 'port' ? t("复制一份提示词，发给你的 AI 工具。它会先告诉你能不能改，你同意后再动手。小抽屉不会替你发送。") : t("提示词里已经带上出错信息，AI 会先查原因，再告诉你怎么改。小抽屉不会替你发送，也不会上传应用。")} onClose={close} closeDisabled={pending !== null} className="project-ai-help-modal">
       <div className="project-ai-help">
         {evaluation && <><label htmlFor={`${id}-target`}>{t("评估哪个应用（可不填）")}</label><div className="project-ai-target"><input id={`${id}-target`} value={target} disabled={locked} onChange={event => { setTarget(event.target.value); setNotice(''); }} placeholder={t("当前对话里的应用，也可以填写仓库地址或文件夹路径")} /><button type="button" className="refresh-button" disabled={locked} onClick={choose}><FolderOpen size={15} />{t("选择文件夹")}</button></div><p className="project-help">{t("不填写时，请 AI 检查当前对话里正在开发的应用，不用先添加或等到失败。")}</p></>}
         {!evaluation && <div className="project-ai-target-summary"><strong>{context.appName ?? t("本次应用")}</strong><code>{context.sourcePath ?? context.url ?? t("应用位置见检查结果")}</code><p>{t("应用位置、检查原因和可用的诊断会一起写入提示词。")}</p></div>}

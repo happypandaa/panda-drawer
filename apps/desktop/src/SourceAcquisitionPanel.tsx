@@ -44,6 +44,11 @@ function phaseIndex(phase?: string) {
   if (['dependencies', 'building', 'build', 'awaiting-build-confirmation'].includes(phase ?? '')) return 2;
   return ['checking', 'publishing', 'inspecting'].includes(phase ?? '') ? 1 : 0;
 }
+function missingDeclaration(inspection: unknown): boolean {
+  const issues = inspection && typeof inspection === 'object' ? (inspection as { issues?: unknown }).issues : undefined;
+  return Array.isArray(issues) && issues.some(issue => issue && typeof issue === 'object' && (issue as { code?: unknown }).code === 'SOURCE_DECLARATION_MISSING');
+}
+
 export function SourceAcquisitionPanel(props: SourceAcquisitionPanelProps) {
   return <GitImportWorkflow key={`${props.instanceId ?? ''}:${props.requestToken ?? 0}`} {...props} />;
 }
@@ -106,6 +111,8 @@ function GitImportWorkflow({ disabled, instanceId, open = true, projectDirectory
     } : null);
   }, [sessionId, url, address?.repository, task, snapshot, view, busy, error, warning]);
   const diagnostics = checkedProcessDiagnostics(task?.error?.details?.processDiagnostics);
+  // Downloaded, but it has no panda.json: an ordinary project the AI can adapt.
+  const notApp = view === 'failed' && missingDeclaration(task?.error?.details?.inspection);
   const current = (id: number) => mounted.current && generation.current === id;
   function acceptResult() {
     const value = session.current?.snapshot;
@@ -284,7 +291,7 @@ function GitImportWorkflow({ disabled, instanceId, open = true, projectDirectory
     {snapshot?.cleanupPending && installLayout !== 'cleanup' && <button className="refresh-button" disabled={busy} onClick={() => void reconcile(true)}>{t("重试清理")}</button>}
     {view === 'failed' && routeFailure && failedRoute && <DownloadRouteFailure route={failedRoute} disabled={busy || disabled} onRetry={retryOtherRoute} />}
     {view === 'failed' && <>
-      <AiProjectHelp context={{ mode: 'add-failed', sourceKind: 'git', url, branch: branch.trim() || undefined, issues: [error].filter(Boolean), processDiagnostics: diagnostics, platformVersion }} label={t("复制提示词")} className="primary-button" />
+      <AiProjectHelp context={notApp ? { mode: 'port', sourceKind: 'git', url, branch: branch.trim() || undefined, platformVersion } : { mode: 'add-failed', sourceKind: 'git', url, branch: branch.trim() || undefined, issues: [error].filter(Boolean), processDiagnostics: diagnostics, platformVersion }} label={t("复制提示词")} className="primary-button" />
       {!snapshot && <button className="refresh-button" onClick={() => { session.current = null; setView(agentPlacement ? 'placement' : 'form'); setError(''); }}>{t("返回填写")}</button>}
     </>}
     {view === 'failed' && task?.final === false && <button className="refresh-button" disabled={busy} onClick={() => void reconcile()}>{t("重新核对")}</button>}
@@ -381,9 +388,10 @@ function GitImportWorkflow({ disabled, instanceId, open = true, projectDirectory
             <button type="button" className="refresh-button" onClick={openSourceFolder}>{t("打开文件夹")}</button>
           </div>}
         </div>}
-        {!installLayout && <h3>{view === 'success' ? snapshot?.cleanupPending ? t("已添加，临时文件还没清理完") : t("已添加「{value0}」", { value0: addedName }) : view === 'waiting' ? t("需要确认准备") : view === 'unknown' ? t("添加结果待核对") : view === 'failed' ? task?.error?.code === 'NODE_GIT_IMPORT_CANCELLED' ? t("已取消添加") : t("这个应用暂时不能添加") : cancelling ? t("正在停止并清理…") : runningHeading}</h3>}
+        {!installLayout && <h3>{view === 'success' ? snapshot?.cleanupPending ? t("已添加，临时文件还没清理完") : t("已添加「{value0}」", { value0: addedName }) : view === 'waiting' ? t("需要确认准备") : view === 'unknown' ? t("添加结果待核对") : view === 'failed' ? task?.error?.code === 'NODE_GIT_IMPORT_CANCELLED' ? t("已取消添加") : notApp ? t("它还不是小抽屉应用") : t("这个应用暂时不能添加") : cancelling ? t("正在停止并清理…") : runningHeading}</h3>}
         {targetDirectory && view !== 'success' && <p className="agent-install-target">{t("添加后的应用文件夹：")}<code>{targetDirectory.path}</code></p>}
-        {error && <p role="alert" className="task-error">{t(error)}</p>}{flow?.warning && <p role="status">{t(flow.warning)}</p>}
+        {notApp ? <p>{t("下载后检查发现，这个软件还没有为小抽屉做过适配。可以交给你的 AI 改造：它先告诉你能不能改，你同意后再帮你改好、加进来。")}</p>
+          : error && <p role="alert" className="task-error">{t(error)}</p>}{flow?.warning && <p role="status">{t(flow.warning)}</p>}
         {view === 'unknown' && <p>{t("结果明确前保留必要材料，请不要重复添加。")}</p>}
         {snapshot?.remainingPaths.map(path => <p key={path}>{t("待清理：")}<code>{path}</code></p>)}
         {view === 'failed' && <><ProcessFailureDetails value={diagnostics} /><p>{!snapshot ? t("尚未开始下载应用文件。") : snapshot.cleanupPending ? t("临时文件尚未清理完成。") : t("本次下载及临时材料已清理。")}</p></>}

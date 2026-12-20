@@ -337,6 +337,17 @@ test('A closed failed result retains its original session until its card is expl
  assert.equal(fixture.calls.filter(([command])=>command==='node_git_import_start').length,1);
 });
 
+test('A downloaded project without panda.json is offered to the AI for adapting',async()=>{
+ const failure=snapshot({app:null,commitState:'not_committed',task:task({status:'failed',error:{code:'SOURCE_NEEDS_ADAPTATION',message:'尚无有效 panda.json；请让 AI 检查并准备项目声明。',details:{inspection:{kind:'needs-adaptation',issues:[{code:'SOURCE_DECLARATION_MISSING',message:'尚无有效 panda.json；请让 AI 检查并准备项目声明。'}]}}}})});
+ await setup({node_git_import_status:()=>failure});await begin();
+ assert.match(document.body.textContent,/它还不是小抽屉应用/);
+ assert.match(document.body.textContent,/可以交给你的 AI 改造/);
+ assert.doesNotMatch(document.body.textContent,/这个应用暂时不能添加/);
+ const other=snapshot({app:null,commitState:'not_committed',task:task({status:'failed',error:{code:'FAIL',message:'需要修复'}})});
+ await setup({node_git_import_status:()=>other});await begin();
+ assert.match(document.body.textContent,/这个应用暂时不能添加/);
+});
+
 test('Entering an installed application or switching to local addition preserves unfinished import cleanup',async()=>{
  const closes=[];let local=0;
  await setup({node_git_import_status:()=>snapshot({cleanupPending:true,remainingPaths:['/disposable/partial']})},{onClose:value=>closes.push(value)});await begin();await click(button('打开应用'));assert.deepEqual(closes,[{keepSession:true}]);

@@ -8,7 +8,13 @@ use crate::{
     ApiError,
 };
 use serde::{Deserialize, Serialize};
-use std::{path::Path, process::Stdio, sync::Arc, time::Duration};
+use serde_json::{json, Value};
+use std::{
+    path::{Path, PathBuf},
+    process::Stdio,
+    sync::Arc,
+    time::Duration,
+};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 use tokio::{
     io::AsyncReadExt,
@@ -25,6 +31,7 @@ mod platform;
 mod platform;
 
 const CHECK_TIMEOUT: Duration = Duration::from_secs(20);
+const INSPECT_TIMEOUT: Duration = Duration::from_secs(60);
 const OUTPUT_LIMIT: usize = 64 * 1024;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -47,6 +54,22 @@ pub struct GitRemoteCheckResult {
     pub state: String,
     pub head: Option<GitRemoteHead>,
     pub git: ExecutableInfo,
+    pub checked_at: String,
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GitSourceInspectInput {
+    pub url: String,
+}
+/// `state` is `app`, `not-app` or `invalid-manifest`.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitSourceInspection {
+    pub url: String,
+    pub provider: String,
+    pub state: String,
+    pub app: Option<Value>,
+    pub problem: Option<String>,
     pub checked_at: String,
 }
 #[derive(Clone)]
@@ -87,13 +110,176 @@ impl GitRemoteChecker {
     ) -> Result<GitRemoteCheckResult, ApiError> {
         let deadline = Instant::now() + timeout;
         let remote = validate_url(&input.url)?;
+        let prepared = self.prepare(environment, &mut stop, deadline).await?;
+        let command = command_for(&prepared.toolchain, &remote.url, &prepared.cwd)?;
+        let output = execute(
+            command,
+            &self.processes,
+            prepared.scope.clone(),
+            &mut stop,
+            deadline,
+        )
+        .await?;
+        if output.exit_code == 2 && !output.stdout.is_empty() {
+            return Err(invalid_output());
+        }
+        let head = parse_head(&output.stdout)?;
+        checkpoint(&stop, deadline)?;
+        Ok(GitRemoteCheckResult {
+            url: remote.url,
+            provider: remote.provider.into(),
+            transport: "public-https".into(),
+            state: if head.is_some() {
+                "readable"
+            } else {
+                "readable-no-head"
+            }
+            .into(),
+            head,
+            git: prepared.toolchain.git,
+            checked_at: checked_at()?,
+        })
+    }
+    /// Reads only the latest commit's tree and its root `panda.json` before an
+    /// app is added, so the user learns whether the link is a 小抽屉 app, an
+    /// ordinary open-source project, or an app whose declaration needs fixing.
+    /// Blob contents other than `panda.json` are not downloaded where the host
+    /// supports partial clone; nothing is kept after the check.
+    pub async fn inspect_source(
+        &self,
+        environment: &GitEnvironmentManager,
+        input: GitSourceInspectInput,
+        stop: watch::Receiver<bool>,
+    ) -> Result<GitSourceInspection, ApiError> {
+        self.inspect_source_with_timeout(environment, input, stop, INSPECT_TIMEOUT)
+            .await
+    }
+    async fn inspect_source_with_timeout(
+        &self,
+        environment: &GitEnvironmentManager,
+        input: GitSourceInspectInput,
+        mut stop: watch::Receiver<bool>,
+        timeout: Duration,
+    ) -> Result<GitSourceInspection, ApiError> {
+        let deadline = Instant::now() + timeout;
+        let remote = validate_url(&input.url)?;
+        let prepared = self.prepare(environment, &mut stop, deadline).await?;
+        self.inspect_prepared(remote, prepared, &mut stop, deadline)
+            .await
+    }
+    async fn inspect_prepared(
+        &self,
+        remote: Remote,
+        prepared: Prepared,
+        stop: &mut watch::Receiver<bool>,
+        deadline: Instant,
+    ) -> Result<GitSourceInspection, ApiError> {
+        let template = prepared.cwd.join("empty-template");
+        std::fs::create_dir(&template).map_err(|_| temporary_error())?;
+        let mut clone = isolated_command(&prepared.toolchain, &prepared.cwd)?;
+        clone
+            .args([
+                "clone",
+                "--quiet",
+                "--no-checkout",
+                "--depth=1",
+                "--filter=blob:none",
+                "--single-branch",
+                "--no-tags",
+                "--no-recurse-submodules",
+            ])
+            .arg(format!("--template={}", template.display()))
+            .args(["--", &remote.url, INSPECT_REPOSITORY]);
+        let cloned = execute(
+            clone,
+            &self.processes,
+            prepared.scope.clone(),
+            stop,
+            deadline,
+        )
+        .await?;
+        if cloned.exit_code != 0 {
+            return Err(failed());
+        }
+        let mut tree = repository_command(&prepared)?;
+        tree.args(["ls-tree", "-z", "--full-tree", "HEAD", "--", MANIFEST_NAME]);
+        let listed = execute(
+            tree,
+            &self.processes,
+            prepared.scope.clone(),
+            stop,
+            deadline,
+        )
+        .await?;
+        if listed.exit_code != 0 {
+            return Err(invalid_output());
+        }
+        let result = |state: &str,
+                      app: Option<Value>,
+                      problem: Option<String>|
+         -> Result<GitSourceInspection, ApiError> {
+            Ok(GitSourceInspection {
+                url: remote.url.clone(),
+                provider: remote.provider.into(),
+                state: state.into(),
+                app,
+                problem,
+                checked_at: checked_at()?,
+            })
+        };
+        let oid = match parse_manifest_entry(&listed.stdout)? {
+            ManifestEntry::Missing => return result("not-app", None, None),
+            ManifestEntry::NotFile => {
+                return result(
+                    "invalid-manifest",
+                    None,
+                    Some(format!("{MANIFEST_NAME}：不是普通文件")),
+                )
+            }
+            ManifestEntry::Blob(oid) => oid,
+        };
+        let mut blob = repository_command(&prepared)?;
+        blob.args(["cat-file", "blob", &oid]);
+        let bytes = match execute(
+            blob,
+            &self.processes,
+            prepared.scope.clone(),
+            stop,
+            deadline,
+        )
+        .await
+        {
+            Ok(output) if output.exit_code == 0 => output.stdout,
+            Ok(_) => return Err(failed()),
+            Err(error) if error.code == "GIT_REMOTE_OUTPUT_LIMIT" => {
+                return result(
+                    "invalid-manifest",
+                    None,
+                    Some(format!("{MANIFEST_NAME}：文件超过 64 KiB 读取上限")),
+                )
+            }
+            Err(error) => return Err(error),
+        };
+        checkpoint(stop, deadline)?;
+        match crate::panda_manifest::PandaManifest::parse(&bytes) {
+            Ok(manifest) => result("app", Some(manifest_preview(&manifest)), None),
+            Err(error) => result("invalid-manifest", None, Some(error.to_string())),
+        }
+    }
+    /// One admission, one private directory and one resolved Git per request.
+    async fn prepare(
+        &self,
+        environment: &GitEnvironmentManager,
+        stop: &mut watch::Receiver<bool>,
+        deadline: Instant,
+    ) -> Result<Prepared, ApiError> {
         let permit = self.available.clone().try_acquire_owned().map_err(|_| {
             ApiError::new(
                 "GIT_REMOTE_CHECK_BUSY",
                 "已有一个远端检查正在进行，请等待其结束。",
             )
         })?;
-        checkpoint(&stop, deadline)?;
+        checkpoint(stop, deadline)?;
         let temporary = tempfile::Builder::new()
             .prefix("local-projects-git-remote-check-")
             .tempdir()
@@ -114,11 +300,11 @@ impl GitRemoteChecker {
         // any process record exists. The product's owned request must await it;
         // dropping this future on a deadline would abandon its real I/O join.
         let prepared = environment.prepare_resolution().await;
-        checkpoint(&stop, deadline)?;
+        checkpoint(stop, deadline)?;
         let prepared = prepared.map_err(|_| environment_unavailable())?;
         let resolved = tokio::select! {
             biased;
-            _ = stopped(&mut stop) => return Err(cancelled()),
+            _ = stopped(stop) => return Err(cancelled()),
             _ = tokio::time::sleep_until(deadline) => return Err(timed_out()),
             result = environment.resolve_prepared_with_keep_alive(prepared, scope.clone()) => result,
         };
@@ -126,42 +312,105 @@ impl GitRemoteChecker {
             Ok(toolchain) => toolchain,
             Err(error) if error.code.starts_with("PROCESS_") => return Err(error),
             Err(_) => {
-                checkpoint(&stop, deadline)?;
+                checkpoint(stop, deadline)?;
                 return Err(environment_unavailable());
             }
         };
-        checkpoint(&stop, deadline)?;
+        checkpoint(stop, deadline)?;
         if !supported_version(&toolchain.git.version) {
             return Err(ApiError::new(
                 "GIT_REMOTE_VERSION_UNSUPPORTED",
                 "此远端检查仅验证支持 Git 2.54.0 和 2.56.0；当前工具选择保持不变。",
             ));
         }
-        checkpoint(&stop, deadline)?;
-        let command = command_for(&toolchain, &remote.url, &cwd)?;
-        let output = execute(command, &self.processes, scope, &mut stop, deadline).await?;
-        if output.exit_code == 2 && !output.stdout.is_empty() {
-            return Err(invalid_output());
-        }
-        let head = parse_head(&output.stdout)?;
-        checkpoint(&stop, deadline)?;
-        Ok(GitRemoteCheckResult {
-            url: remote.url,
-            provider: remote.provider.into(),
-            transport: "public-https".into(),
-            state: if head.is_some() {
-                "readable"
-            } else {
-                "readable-no-head"
-            }
-            .into(),
-            head,
-            git: toolchain.git,
-            checked_at: OffsetDateTime::now_utc()
-                .format(&Rfc3339)
-                .map_err(|_| ApiError::new("GIT_REMOTE_CHECK_FAILED", "无法记录远端检查时间。"))?,
+        checkpoint(stop, deadline)?;
+        Ok(Prepared {
+            toolchain,
+            cwd,
+            scope,
         })
     }
+}
+struct Prepared {
+    toolchain: GitToolchain,
+    cwd: PathBuf,
+    scope: Arc<RemoteCheckScope>,
+}
+const INSPECT_REPOSITORY: &str = "repository";
+const MANIFEST_NAME: &str = crate::panda_manifest::MANIFEST_FILE;
+fn repository_command(prepared: &Prepared) -> Result<Command, ApiError> {
+    let mut command = isolated_command(&prepared.toolchain, &prepared.cwd)?;
+    command.arg("-C").arg(INSPECT_REPOSITORY);
+    Ok(command)
+}
+fn checked_at() -> Result<String, ApiError> {
+    OffsetDateTime::now_utc()
+        .format(&Rfc3339)
+        .map_err(|_| ApiError::new("GIT_REMOTE_CHECK_FAILED", "无法记录远端检查时间。"))
+}
+#[derive(Debug, PartialEq)]
+enum ManifestEntry {
+    Missing,
+    NotFile,
+    Blob(String),
+}
+/// `ls-tree -z HEAD -- panda.json` prints at most the root entry:
+/// `<mode> SP <type> SP <oid> TAB panda.json NUL`.
+fn parse_manifest_entry(bytes: &[u8]) -> Result<ManifestEntry, ApiError> {
+    if bytes.is_empty() {
+        return Ok(ManifestEntry::Missing);
+    }
+    let text = std::str::from_utf8(bytes).map_err(|_| invalid_output())?;
+    let entry = text.strip_suffix('\0').ok_or_else(invalid_output)?;
+    if entry.contains('\0') {
+        return Err(invalid_output());
+    }
+    let (meta, name) = entry.split_once('\t').ok_or_else(invalid_output)?;
+    let mut parts = meta.split(' ');
+    let (Some(mode), Some(kind), Some(oid), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return Err(invalid_output());
+    };
+    if name != MANIFEST_NAME
+        || ![40, 64].contains(&oid.len())
+        || !oid.bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
+        return Err(invalid_output());
+    }
+    if kind != "blob" || !["100644", "100755"].contains(&mode) {
+        return Ok(ManifestEntry::NotFile);
+    }
+    Ok(ManifestEntry::Blob(oid.to_ascii_lowercase()))
+}
+/// What the add dialog shows before downloading. Secret defaults never leave.
+fn manifest_preview(manifest: &crate::panda_manifest::PandaManifest) -> Value {
+    let settings: Vec<Value> = manifest
+        .configuration
+        .as_ref()
+        .map(|config| {
+            config
+                .fields
+                .iter()
+                .map(|field| {
+                    json!({
+                        "name": field.name,
+                        "label": field.label,
+                        "required": field.required,
+                        "secret": field.secret,
+                        "hasDefault": field.default.is_some(),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    json!({
+        "app": manifest.app,
+        "localization": manifest.localization,
+        "hasBackend": manifest.has_backend(),
+        "agent": manifest.agent.is_some(),
+        "settings": settings,
+    })
 }
 struct Remote {
     url: String,

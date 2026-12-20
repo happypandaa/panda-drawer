@@ -1290,6 +1290,23 @@ async fn environment_git_remote_check(
 }
 
 #[tauri::command]
+async fn environment_git_source_inspect(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, AppState>,
+    input: platform_core::git_remote::GitSourceInspectInput,
+) -> Result<Value, ApiError> {
+    require_manager(&window)?;
+    let io_lease = state.handle.io_lifetime().admit()?;
+    let io_app = window.app_handle().clone();
+    io_lease
+        .run(async move {
+            let state = io_app.state::<AppState>();
+            state.handle.inspect_git_source(input).await
+        })
+        .await?
+}
+
+#[tauri::command]
 async fn project_handoff(
     window: tauri::WebviewWindow,
     state: tauri::State<'_, AppState>,
@@ -1543,6 +1560,7 @@ fn main() {
             environment_git_doctor,
             environment_git_set,
             environment_git_remote_check,
+            environment_git_source_inspect,
             project_handoff,
         ])
         .on_menu_event(desktop_menu::handle_event)

@@ -847,3 +847,217 @@ wait"#,
         assert!(!unexpected_remote.exists());
     }
 }
+
+#[test]
+fn manifest_entry_parser_accepts_only_the_root_regular_file() {
+    let oid = "c".repeat(40);
+    assert_eq!(parse_manifest_entry(b"").unwrap(), ManifestEntry::Missing);
+    assert_eq!(
+        parse_manifest_entry(format!("100644 blob {oid}\tpanda.json\0").as_bytes()).unwrap(),
+        ManifestEntry::Blob(oid.clone())
+    );
+    assert_eq!(
+        parse_manifest_entry(format!("100755 blob {}\tpanda.json\0", "D".repeat(64)).as_bytes())
+            .unwrap(),
+        ManifestEntry::Blob("d".repeat(64))
+    );
+    for entry in [
+        format!("040000 tree {oid}\tpanda.json\0"),
+        format!("120000 blob {oid}\tpanda.json\0"),
+        format!("160000 commit {oid}\tpanda.json\0"),
+    ] {
+        assert_eq!(
+            parse_manifest_entry(entry.as_bytes()).unwrap(),
+            ManifestEntry::NotFile
+        );
+    }
+    for entry in [
+        format!("100644 blob {oid}\tpanda.json"),
+        format!("100644 blob {oid}\tother.json\0"),
+        format!("100644 blob {oid}\tpanda.json\0100644 blob {oid}\tpanda.json\0"),
+        "100644 blob short\tpanda.json\0".to_string(),
+        format!("100644 blob {oid} extra\tpanda.json\0"),
+        "unstructured\0".into(),
+    ] {
+        assert_eq!(
+            parse_manifest_entry(entry.as_bytes()).err().unwrap().code,
+            "GIT_REMOTE_OUTPUT_INVALID",
+            "accepted {entry:?}"
+        );
+    }
+    assert!(serde_json::from_str::<GitSourceInspectInput>(
+        r#"{"url":"https://github.com/a/b","branch":"main"}"#
+    )
+    .is_err());
+}
+
+/// Runs the inspection's Git steps against a given executable, bypassing the
+/// per-platform tool lookup. Owned processes are verified on macOS only.
+#[cfg(target_os = "macos")]
+mod source_inspection {
+    use super::*;
+    use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf};
+    use tempfile::{Builder, TempDir};
+
+    pub(super) struct Sample {
+        _temp: TempDir,
+        pub(super) root: PathBuf,
+        pub(super) git: PathBuf,
+    }
+    pub(super) fn sample(body: &str) -> Sample {
+        let temp = Builder::new()
+            .prefix("disposable-git-inspect-")
+            .tempdir()
+            .unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let git = root.join("synthetic-git");
+        fs::write(
+            &git,
+            format!(
+                "#!/bin/sh\nwhile test \"${{1-}}\" = '-c'; do shift 2; done\n\
+             if test \"${{1-}}\" = '-C'; then shift 2; fi\n\
+             printf '%s\\n' \"$*\" >> '{log}'\n{body}\n",
+                log = root.join("calls").display()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();
+        Sample {
+            _temp: temp,
+            root,
+            git,
+        }
+    }
+    pub(super) async fn inspect_with(
+        git: &Path,
+        url: &str,
+    ) -> Result<GitSourceInspection, ApiError> {
+        let temporary = Builder::new()
+            .prefix("disposable-inspect-cwd-")
+            .tempdir()
+            .unwrap();
+        let cwd = temporary.path().canonicalize().unwrap();
+        let checker = GitRemoteChecker::new();
+        let permit = checker.available.clone().try_acquire_owned().unwrap();
+        let prepared = Prepared {
+            toolchain: GitToolchain {
+                git: crate::environment::ExecutableInfo {
+                    path: git.to_path_buf(),
+                    version: "2.56.0".into(),
+                },
+                path: "/usr/bin:/bin".into(),
+                exec_path: None,
+                template_path: None,
+            },
+            cwd,
+            scope: Arc::new(RemoteCheckScope {
+                _permit: permit,
+                _temporary: temporary,
+            }),
+        };
+        let (_sender, mut stop) = watch::channel(false);
+        checker
+            .inspect_prepared(
+                validate_url(url)?,
+                prepared,
+                &mut stop,
+                Instant::now() + INSPECT_TIMEOUT,
+            )
+            .await
+    }
+    async fn inspect(sample: &Sample) -> Result<GitSourceInspection, ApiError> {
+        inspect_with(
+            &sample.git,
+            "https://gitee.com/disposable-owner/disposable-repo",
+        )
+        .await
+    }
+    const OID: &str = "0123456789abcdef0123456789abcdef01234567";
+    fn script(manifest: &str) -> String {
+        format!(
+            "case \"$1\" in\n clone) exit 0 ;;\n ls-tree) printf '100644 blob {OID}\\tpanda.json\\0' ;;\n cat-file) cat <<'JSON'\n{manifest}\nJSON\n;;\n *) exit 9 ;;\nesac"
+        )
+    }
+
+    #[tokio::test]
+    async fn a_valid_manifest_returns_an_app_preview_without_secret_defaults() {
+        let sample = sample(&script(
+            r#"{"manifestVersion":2,"app":{"name":"示例笔记","description":"一个示例"},"web":{"root":".","entry":"index.html"}}"#,
+        ));
+        let result = inspect(&sample).await.unwrap();
+        assert_eq!(result.state, "app");
+        assert_eq!(result.provider, "gitee");
+        assert_eq!(
+            result.url,
+            "https://gitee.com/disposable-owner/disposable-repo.git"
+        );
+        let app = result.app.unwrap();
+        assert_eq!(app["app"]["name"], "示例笔记");
+        assert_eq!(app["hasBackend"], false);
+        assert_eq!(app["agent"], false);
+        assert!(result.problem.is_none());
+        let calls = fs::read_to_string(sample.root.join("calls")).unwrap();
+        let mut lines = calls.lines();
+        let clone = lines.next().unwrap();
+        for part in ["clone --quiet --no-checkout --depth=1 --filter=blob:none --single-branch --no-tags --no-recurse-submodules --template=", "-- https://gitee.com/disposable-owner/disposable-repo.git repository"] {
+            assert!(clone.contains(part), "{clone}");
+        }
+        assert_eq!(
+            lines.next(),
+            Some("ls-tree -z --full-tree HEAD -- panda.json")
+        );
+        assert_eq!(lines.next(), Some(format!("cat-file blob {OID}").as_str()));
+        assert_eq!(lines.next(), None);
+    }
+
+    #[tokio::test]
+    async fn a_repository_without_a_manifest_is_an_ordinary_project() {
+        let sample = sample("case \"$1\" in clone|ls-tree) exit 0 ;; *) exit 9 ;; esac");
+        let result = inspect(&sample).await.unwrap();
+        assert_eq!(result.state, "not-app");
+        assert!(result.app.is_none() && result.problem.is_none());
+        assert_eq!(
+            fs::read_to_string(sample.root.join("calls"))
+                .unwrap()
+                .lines()
+                .count(),
+            2
+        );
+    }
+
+    #[tokio::test]
+    async fn an_invalid_manifest_reports_the_problem() {
+        let old = sample(&script(r#"{"manifestVersion":1,"app":{"name":"旧格式"}}"#));
+        let result = inspect(&old).await.unwrap();
+        assert_eq!(result.state, "invalid-manifest");
+        assert!(result.problem.unwrap().contains("manifestVersion"));
+        let broken = sample(&script("not json"));
+        assert_eq!(inspect(&broken).await.unwrap().state, "invalid-manifest");
+        let directory = sample(&format!(
+            "case \"$1\" in clone) exit 0 ;; ls-tree) printf '040000 tree {OID}\\tpanda.json\\0' ;; *) exit 9 ;; esac"
+        ));
+        assert_eq!(inspect(&directory).await.unwrap().state, "invalid-manifest");
+        let large = sample(&format!(
+            "case \"$1\" in clone) exit 0 ;; ls-tree) printf '100644 blob {OID}\\tpanda.json\\0' ;; cat-file) head -c 70000 /dev/zero ;; *) exit 9 ;; esac"
+        ));
+        let result = inspect(&large).await.unwrap();
+        assert_eq!(result.state, "invalid-manifest");
+        assert!(result.problem.unwrap().contains("64 KiB"));
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_repository_and_an_invalid_link_are_errors() {
+        let sample = sample("exit 128");
+        assert_eq!(
+            inspect(&sample).await.unwrap_err().code,
+            "GIT_REMOTE_CHECK_FAILED"
+        );
+        assert_eq!(
+            inspect_with(&sample.git, "https://github.com/a/b/tree/main")
+                .await
+                .unwrap_err()
+                .code,
+            "GIT_REMOTE_URL_INVALID"
+        );
+    }
+}

@@ -5,7 +5,8 @@ import { checkedProcessDiagnostics, redactProjectDiagnostic } from './process-di
 import type { ProcessDiagnostics } from './process-diagnostics';
 export { redactProjectDiagnostic } from './process-diagnostics';
 
-export type ProjectAiHelpMode = 'evaluation' | 'add-failed' | 'start-failed';
+/** `port`: a link that is not a 小抽屉 app yet; the AI judges and, with consent, adapts it. */
+export type ProjectAiHelpMode = 'evaluation' | 'add-failed' | 'start-failed' | 'port';
 export type ProjectAiSourceKind = 'git' | 'local' | 'managed';
 export interface ProjectAiHelpContext {
   mode: ProjectAiHelpMode;
@@ -137,6 +138,8 @@ export function buildProjectAiPrompt(context: ProjectAiHelpContext, options: Pro
   const information = promptInformation(context, options.target?.trim());
   const scope = context.mode === 'evaluation'
     ? t('本次只读评估：不修改文件、不安装依赖、不构建、不运行项目。')
+    : context.mode === 'port'
+    ? t('这个仓库还不是小抽屉应用（根目录没有 panda.json）。先读懂它，判断能不能改造成小抽屉应用，告诉我结论和方案，等我同意再修改。')
     : t('这次添加没有成功。先找出原因并告诉我怎么改，等我同意再修改。');
   const delivery = context.sourceKind === 'git' && context.reservation
     ? t('平台已经为这个应用预留了应用 ID {id} 和空文件夹 {path}（就是现在打开的工作文件夹）。需要修改时，按我同意的方案，用平台自带的 Git 把仓库下载到这个文件夹里修改，不要另建或挑选别的文件夹。改好后运行 {cli} app add --reservation {id} --json 登记，目录身份核对通过后归平台管理，并告诉我结果。预留 24 小时内有效；命令行连不上时先报告，保留已下载文件，不重复下载或删除。', { id: context.reservation.id, path: context.reservation.path, cli: options.cliPath ?? t('平台命令行') })

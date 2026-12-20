@@ -787,6 +787,28 @@ impl RuntimeHandle {
                 .await?
         ))
     }
+    /// Read-only pre-check of a pasted link before anything is downloaded.
+    pub async fn inspect_git_source(
+        &self,
+        input: crate::git_remote::GitSourceInspectInput,
+    ) -> std::result::Result<Value, ApiError> {
+        let state = self.current();
+        state.active.fetch_add(1, Ordering::SeqCst);
+        let _active = Active(state.clone());
+        if self.shared.closing.load(Ordering::Acquire) || state.stopping.load(Ordering::SeqCst) {
+            return Err(ApiError::new(
+                "SERVICE_STOPPING",
+                "Platform is shutting down",
+            ));
+        }
+        state.store.check_workspace_available()?;
+        Ok(json!(
+            state
+                .git_remote
+                .inspect_source(&state.git_environment, input, state.stop.subscribe())
+                .await?
+        ))
+    }
     pub async fn set_git_path(
         &self,
         git_path: Option<String>,
