@@ -2,6 +2,44 @@
 use super::*;
 
 #[test]
+fn an_adapted_app_names_its_original_repository_from_its_own_git_settings() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    let both = &["upstream", "origin"];
+    assert_eq!(recorded_repository(root, both), None);
+    std::fs::create_dir(root.join(".git")).unwrap();
+    assert_eq!(recorded_repository(root, both), None);
+    let write = |text: &str| std::fs::write(root.join(".git/config"), text).unwrap();
+
+    write("[core]\n\tbare = false\n[remote \"origin\"]\n\turl = https://github.com/me/fork\n[remote \"upstream\"]\n\turl = https://github.com/author/notes.git\n\tfetch = +refs/heads/*:refs/remotes/upstream/*\n");
+    let original = "https://github.com/author/notes.git";
+    assert_eq!(recorded_repository(root, both).as_deref(), Some(original));
+    assert_eq!(
+        repository_page(original).as_deref(),
+        Some("https://github.com/author/notes")
+    );
+
+    // A plain clone only has origin, which counts at registration but not later.
+    write("[remote \"origin\"]\n\turl = https://gitee.com/author/notes\n");
+    assert_eq!(
+        recorded_repository(root, both).as_deref(),
+        Some("https://gitee.com/author/notes.git")
+    );
+    assert_eq!(recorded_repository(root, &["upstream"]), None);
+
+    for unsafe_url in [
+        "https://user:secret@github.com/author/notes",
+        "https://example.com/author/notes",
+        "file:///etc/passwd",
+        "/disposable/local/repository",
+    ] {
+        write(&format!("[remote \"upstream\"]\n\turl = {unsafe_url}\n"));
+        assert_eq!(recorded_repository(root, both), None, "{unsafe_url}");
+        assert_eq!(repository_page(unsafe_url), None, "{unsafe_url}");
+    }
+}
+
+#[test]
 fn strict_public_repository_urls_are_rebuilt_without_credentials_or_ambiguity() {
     for (input, expected, provider) in [
         (

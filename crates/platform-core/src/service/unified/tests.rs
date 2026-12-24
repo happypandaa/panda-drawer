@@ -845,3 +845,48 @@ async fn http_delete_preserves_platform_source_only_after_the_native_choice() {
     assert!(service.store().project(id).is_err());
     service.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn an_adapted_app_keeps_its_original_repository_as_its_source() {
+    let (_temp, paths) = RuntimePaths::for_test();
+    let service = RuntimeService::start(paths.clone(), paths.acquire_lock().unwrap())
+        .await
+        .unwrap();
+    let handle = service.handle();
+    let add = |name: &'static str, config: Option<&'static str>| {
+        let reservation = service.store().reserve_app(Some(name)).unwrap();
+        let root = PathBuf::from(reservation["path"].as_str().unwrap());
+        fs::write(root.join("index.html"), "<!doctype html><p>Disposable</p>").unwrap();
+        fs::write(root.join("panda.json"), json!({"manifestVersion":2,"app":{"name":name},"web":{"root":".","entry":"index.html"}}).to_string()).unwrap();
+        if let Some(config) = config {
+            fs::create_dir(root.join(".git")).unwrap();
+            fs::write(root.join(".git/config"), config).unwrap();
+        }
+        reservation["reservation"].as_str().unwrap().to_owned()
+    };
+    let adapted = add(
+        "Adapted fixture",
+        Some("[remote \"upstream\"]\n\turl = https://github.com/author/notes.git\n"),
+    );
+    let info = service.store().add_reserved_app(&adapted).await.unwrap();
+    assert_eq!(
+        info.git_source,
+        Some(json!({"url":"https://github.com/author/notes.git","branch":null,"adapted":true}))
+    );
+    assert_eq!(
+        handle.project_source_page(&adapted).await.unwrap(),
+        "https://github.com/author/notes"
+    );
+    let original = add("Original fixture", None);
+    let info = service.store().add_reserved_app(&original).await.unwrap();
+    assert_eq!(info.git_source, None);
+    assert_eq!(
+        handle
+            .project_source_page(&original)
+            .await
+            .unwrap_err()
+            .code,
+        "SOURCE_PAGE_UNAVAILABLE"
+    );
+    service.shutdown().await.unwrap();
+}

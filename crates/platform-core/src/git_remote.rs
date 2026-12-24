@@ -422,6 +422,46 @@ fn invalid_url() -> ApiError {
         "请输入标准 GitHub 或 Gitee 的 HTTPS 仓库地址，不包含凭据、端口、查询或额外路径。",
     )
 }
+/// Browser address of a recorded GitHub/Gitee repository, or nothing for any other value.
+pub(crate) fn repository_page(value: &str) -> Option<String> {
+    let remote = validate_url(value).ok()?;
+    Some(remote.url.trim_end_matches(".git").to_owned())
+}
+/// The original repository an adapted app still names in its own Git settings.
+/// Only the address is read: no Git command, history, or credentials.
+pub(crate) fn recorded_repository(root: &Path, remotes: &[&str]) -> Option<String> {
+    const CONFIG_LIMIT: u64 = 64 * 1024;
+    let git = root.join(".git");
+    if !std::fs::symlink_metadata(&git).ok()?.is_dir() {
+        return None;
+    }
+    let config = git.join("config");
+    let metadata = std::fs::symlink_metadata(&config).ok()?;
+    if !metadata.is_file() || metadata.len() > CONFIG_LIMIT {
+        return None;
+    }
+    let text = std::fs::read_to_string(&config).ok()?;
+    remotes.iter().find_map(|name| {
+        let url = remote_url(&text, name)?;
+        validate_url(&url).ok().map(|remote| remote.url)
+    })
+}
+fn remote_url(config: &str, name: &str) -> Option<String> {
+    let header = format!("[remote \"{name}\"]");
+    let mut inside = false;
+    for line in config.lines().map(str::trim) {
+        if line.starts_with('[') {
+            inside = line == header;
+        } else if inside {
+            if let Some((key, value)) = line.split_once('=') {
+                if key.trim().eq_ignore_ascii_case("url") {
+                    return Some(value.trim().to_owned());
+                }
+            }
+        }
+    }
+    None
+}
 fn validate_url(value: &str) -> Result<Remote, ApiError> {
     // Validate the original spelling, before a URL parser could normalize away an
     // explicit :443, escaped separator, dot segment, whitespace, or credentials.

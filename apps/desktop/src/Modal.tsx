@@ -8,6 +8,8 @@ type ModalProps = {
   title: string;
   titleIcon?: ReactNode;
   headerAside?: ReactNode;
+  /** Shown right after the title, on the same line. */
+  titleAside?: ReactNode;
   description?: string;
   children: ReactNode;
   onClose: () => void;
@@ -188,7 +190,7 @@ function retainModalSession(owner: Document) {
   return session.retain();
 }
 
-export function Modal({ title, titleIcon, headerAside, description, children, onClose, closeDisabled = false, beforeClose, wide = false, className = '' }: ModalProps) {
+export function Modal({ title, titleIcon, titleAside, headerAside, description, children, onClose, closeDisabled = false, beforeClose, wide = false, className = '' }: ModalProps) {
   const titleId = useId();
   const descriptionId = useId();
   const layer = useRef<HTMLDivElement>(null);
@@ -224,7 +226,7 @@ export function Modal({ title, titleIcon, headerAside, description, children, on
     <ModalParent.Provider value={identity.current}><div ref={layer} className="modal-layer" onClick={(event) => { if (event.target === event.currentTarget) requestClose(); }}>
       <div ref={dialog} className={`modal-dialog${wide ? ' modal-wide' : ''}${className ? ` ${className}` : ''}`} role="dialog" aria-labelledby={titleId} aria-describedby={description ? descriptionId : undefined}>
         <header className="modal-header">
-          <div className="modal-title-group">{titleIcon && <span className="modal-title-icon">{titleIcon}</span>}<div><h2 ref={heading} id={titleId} title={title} tabIndex={-1}>{title}</h2>{description && <p id={descriptionId}>{description}</p>}</div></div>{headerAside}
+          <div className="modal-title-group">{titleIcon && <span className="modal-title-icon">{titleIcon}</span>}<div><div className="modal-title-line"><h2 ref={heading} id={titleId} title={title} tabIndex={-1}>{title}</h2>{titleAside}</div>{description && <p id={descriptionId}>{description}</p>}</div></div>{headerAside}
           <button className="icon-button modal-close" type="button" onClick={requestClose} disabled={closeDisabled} aria-label={t("关闭{p0}", { p0: title })}><X size={20} /></button>
         </header>
         <div className="modal-content">{children}</div>

@@ -19,13 +19,13 @@ const gitSource = { url: 'https://github.com/example-owner/example-app.git', bra
 test('Project sources identify all four ownership and Git combinations', () => {
   const base = { documentEpoch, projectRoot };
   assert.deepEqual(projectSource({ ...base, ownership: 'platform', gitSource }), {
-    ownership: 'platform', isLocal: false, kind: 'downloaded', host: 'GitHub', repository: 'example-owner/example-app',
+    ownership: 'platform', isLocal: false, kind: 'downloaded', host: 'GitHub', repository: 'example-owner/example-app', author: 'example-owner',
   });
   assert.deepEqual(projectSource({ ...base, ownership: 'platform', gitSource: null }), {
     ownership: 'platform', isLocal: false, kind: 'created',
   });
   assert.deepEqual(projectSource({ ...base, ownership: 'user', gitSource }), {
-    ownership: 'user', isLocal: true, kind: 'downloaded', path: projectRoot,
+    ownership: 'user', isLocal: true, kind: 'downloaded', path: projectRoot, host: 'GitHub', repository: 'example-owner/example-app', author: 'example-owner',
   });
   assert.deepEqual(projectSource({ ...base, ownership: 'user', gitSource: null }), {
     ownership: 'user', isLocal: true, kind: 'local', path: projectRoot,
@@ -43,4 +43,15 @@ test('Git source falls back to its original address when it cannot be parsed', (
   assert.deepEqual(projectSource({ documentEpoch, ownership: 'platform', projectRoot, gitSource: { url } }), {
     ownership: 'platform', isLocal: false, kind: 'downloaded', url,
   });
+});
+
+test('An adapted open-source app credits its original author, and mirrored official accounts share one name', () => {
+  const base = { documentEpoch, projectRoot, ownership: 'platform' };
+  assert.deepEqual(projectSource({ ...base, gitSource: { ...gitSource, adapted: true } }), {
+    ownership: 'platform', isLocal: false, kind: 'downloaded', host: 'GitHub', repository: 'example-owner/example-app', author: 'example-owner', adapted: true,
+  });
+  const official = projectSource({ ...base, gitSource: { url: 'https://gitee.com/mycolorfuldays/readio.git', branch: null } });
+  assert.equal(official.author, 'happypandaa');
+  assert.equal(official.repository, 'mycolorfuldays/readio');
+  assert.equal(projectSource({ ...base, gitSource: { url: 'https://github.com/mycolorfuldays/readio.git', branch: null } }).author, 'mycolorfuldays');
 });

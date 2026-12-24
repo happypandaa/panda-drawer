@@ -67,7 +67,7 @@ test('One launcher handles optional backend capability with the same actions and
     const entry = document.querySelector('.launcher-open');
     assert.equal(entry.disabled, false); await click(entry); assert.equal(entered, 1);
     await act(async () => entry.closest('article').dispatchEvent(new window.MouseEvent('contextmenu', {bubbles: true, cancelable: true})));
-    assert.equal(document.querySelectorAll('[role=menuitem]').length, 2);
+    assert.deepEqual([...document.querySelectorAll('[role=menuitem]')].map(item => item.textContent), ['打开', '查看详情', '核对清理范围']);
     assert.doesNotMatch(document.querySelector('[role=menu]').textContent, /Node 服务|网页应用/);
   }
 });

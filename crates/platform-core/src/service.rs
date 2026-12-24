@@ -604,6 +604,18 @@ impl RuntimeHandle {
             .is_some_and(|manager| manager.device_declared(id, device))
     }
 
+    /// Public page of the repository an app came from. The address is always
+    /// taken from the platform's own record, never from the caller.
+    pub async fn project_source_page(&self, id: &str) -> std::result::Result<String, ApiError> {
+        let info = self.current().store.info(id).await?;
+        info.git_source
+            .as_ref()
+            .and_then(|source| source["url"].as_str())
+            .and_then(crate::git_remote::repository_page)
+            .ok_or_else(|| {
+                ApiError::new("SOURCE_PAGE_UNAVAILABLE", "这个应用没有可打开的项目主页。")
+            })
+    }
     pub async fn project_location(
         &self,
         id: &str,

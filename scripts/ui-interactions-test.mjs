@@ -871,6 +871,48 @@ test('Project details offer one native window action and send only the desktop o
   assert.doesNotMatch(document.body.textContent, /已在独立窗口打开/);
 });
 
+test('Project details name the author first and open only the platform-recorded project page', async () => {
+  await setup(); const calls = [];
+  const gitSource = { url: 'https://github.com/example-author/notes.git', branch: null };
+  const state = { projects: [
+    { ...appProject('prj_downloaded', 'Downloaded fixture'), ownership: 'platform', gitSource },
+    { ...appProject('prj_adapted', 'Adapted fixture'), ownership: 'platform', gitSource: { ...gitSource, adapted: true } },
+    { ...appProject('prj_folder', 'Folder fixture'), ownership: 'user' },
+  ] };
+  mockApp(state, async (command, args) => { calls.push([command, args]); });
+  await render(h(App));
+  for (const [name, id, label, page] of [['Downloaded fixture', 'prj_downloaded', '作者', '作者的项目主页'], ['Adapted fixture', 'prj_adapted', '原作者', '原项目主页']]) {
+    await openDetails(name);
+    const source = dialog().querySelector('.application-details > .application-source');
+    assert.equal(source, dialog().querySelector('.application-details').querySelector(':scope > :not(.application-detail-notices)'), 'The author comes before every action');
+    assert.equal(source.querySelector('small').textContent, label);
+    assert.equal(source.querySelector('strong').textContent, 'example-author');
+    assert.match(source.textContent, /GitHub · example-author\/notes/);
+    assert.equal(/由你的 AI 改成了小抽屉应用/.test(dialog().textContent), id === 'prj_adapted');
+    await click(buttonNamed(page));
+    assert.deepEqual(calls.at(-1), ['project_open_source', { projectId: id }]);
+    await click(closeButton());
+  }
+  await openDetails('Folder fixture');
+  assert.match(dialog().querySelector('.application-source').textContent, /你的本机文件夹/);
+  assert.doesNotMatch(dialog().querySelector('.application-source').textContent, /作者/);
+  assert.ok(buttonNamed('移出小抽屉…')); assert.equal(buttonNamed('删除应用…'), undefined);
+  await click(buttonNamed('打开文件夹'));
+  assert.equal(calls.at(-1)[0], 'open_project_folder');
+});
+
+test('An app that needs preparing offers that as its first action instead of a disabled open button', async () => {
+  await setup();
+  const manifest = { ...appProject('x', 'x').manifest, development: { sourceDir: '.', build: { kind: 'npm', script: 'build' } } };
+  mockApp({ projects: [{ ...appProject('prj_build', 'Build fixture'), manifest, state: 'needsBuild' }, { ...appProject('prj_ready', 'Ready fixture'), manifest }] }, async () => {});
+  await render(h(App)); await openDetails('Build fixture');
+  const names = () => [...dialog().querySelectorAll('.application-primary-actions > button')].map(button => button.textContent);
+  assert.equal(names()[0], '准备应用'); assert.ok(!names().includes('打开'));
+  await click(closeButton()); await openDetails('Ready fixture');
+  assert.equal(names()[0], '打开'); assert.ok(!names().includes('准备应用'));
+  assert.ok(buttonNamed('准备应用'), 'Preparing again stays available in the list');
+});
+
 test('App preserves selected read-only details after external removal and disables mutations', async () => {
   await setup();
   const state = { projects: [appProject('prj_A', 'Fixture A')] };
@@ -1424,12 +1466,12 @@ test('A completed deletion for an old same-ID instance neither removes its repla
   assert.equal(submissions, 1);
 });
 
-test('The footer deletion dialog cancels back to the same details and preserves the selected application', async () => {
+test('The details deletion dialog cancels back to the same details and preserves the selected application', async () => {
   await setup();
   mockApp({ projects: [appProject('prj_nested_delete', 'Nested deletion fixture')] });
   await render(h(App)); await openDetails('Nested deletion fixture');
   await openMore();
-  const trigger = buttonNamed('停止并删除…'); trigger.focus(); await click(trigger);
+  const trigger = buttonNamed('删除应用…'); trigger.focus(); await click(trigger);
   const deleteDialog = [...document.querySelectorAll('[role="dialog"]')].at(-1);
   assert.equal(document.querySelectorAll('[role="dialog"]').length, 2);
   assert.ok(deleteDialog.contains(document.activeElement));

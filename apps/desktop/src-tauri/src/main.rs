@@ -442,6 +442,20 @@ async fn project_reveal(
 }
 
 #[tauri::command]
+async fn project_open_source(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, AppState>,
+    project_id: String,
+) -> Result<(), ApiError> {
+    require_manager(&window)?;
+    let lease = state.handle.io_lifetime().admit()?;
+    let handle = state.handle.clone();
+    lease
+        .run(async move { open_node_url(handle.project_source_page(&project_id).await?) })
+        .await?
+}
+
+#[tauri::command]
 async fn project_create(
     window: tauri::WebviewWindow,
     state: tauri::State<'_, AppState>,
@@ -1550,6 +1564,7 @@ fn main() {
             project_list,
             project_create,
             project_reveal,
+            project_open_source,
             storage_info,storage_scan,storage_files,storage_cleanup,storage_preview,storage_download,workspace_storage,
             web_app_configuration,web_app_configuration_save,web_app_close,web_app_open_help,
             project_build,

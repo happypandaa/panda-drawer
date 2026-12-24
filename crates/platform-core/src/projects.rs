@@ -275,6 +275,11 @@ fn directory_mapping_error() -> ApiError {
         "项目登记的目录绑定无效，未接管其他目录。",
     )
 }
+/// Display-only provenance of an app an AI adapted from an open-source repository.
+fn adapted_source(root: &Path, remotes: &[&str]) -> Option<Value> {
+    crate::git_remote::recorded_repository(root, remotes)
+        .map(|url| json!({"url": url, "branch": null, "adapted": true}))
+}
 fn validate_registration(id: &str, state: &Registration) -> Result<(), ApiError> {
     state.address.validate()?;
     if state.schema_version != 3
@@ -1229,8 +1234,16 @@ impl ProjectStore {
             return Err(directory_mapping_error());
         }
         read_manifest(&reservation.project_root)?;
+        // An AI-adapted app keeps its original repository as a Git remote.
+        let source = adapted_source(&reservation.project_root, &["upstream", "origin"]);
         let info = self
-            .register_managed(id, &reservation.task_id, &reservation.project_root)
+            .register_managed_with_source(
+                id,
+                &reservation.task_id,
+                &reservation.project_root,
+                source,
+                ProjectOwnership::Platform,
+            )
             .await?;
         if marker.try_exists()? {
             fs::remove_file(marker)?;
@@ -1337,7 +1350,12 @@ impl ProjectStore {
             is_agent: self.remembered_agent_hint(&r),
             address: Some(r.address),
         };
-        info.git_source = r.git_source.clone();
+        info.git_source = r.git_source.clone().or_else(|| {
+            // Apps adapted before the source was recorded still name their upstream.
+            (r.ownership == ProjectOwnership::Platform)
+                .then(|| adapted_source(&r.project_root, &["upstream"]))
+                .flatten()
+        });
         match self.project(id) {
             Ok(p) => {
                 info.has_backend = p.manifest.has_backend();

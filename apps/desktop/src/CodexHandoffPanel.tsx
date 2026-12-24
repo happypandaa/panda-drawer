@@ -15,7 +15,7 @@ export interface ProjectHandoff {
 }
 export type HandoffAction = 'copy';
 
-export function CodexHandoffPanel({ handoff, action, disabled, onPrepare, onClear, onShowHelp, onOpenFolder, feedback, target, hint = t("复制提示词发给你的 AI 工具，AI 改完会告诉你。") }: {
+export function CodexHandoffPanel({ handoff, action, disabled, onPrepare, onClear, onShowHelp, onOpenFolder, feedback, target, compact = false, hint = t("复制提示词发给你的 AI 工具，AI 改完会告诉你。") }: {
   handoff: ProjectHandoff | null;
   action: HandoffAction | null;
   disabled: boolean;
@@ -26,6 +26,8 @@ export function CodexHandoffPanel({ handoff, action, disabled, onPrepare, onClea
   feedback?: ReactNode;
   hint?: string;
   target?: AiHandoffTarget;
+  /** The details put the buttons elsewhere; only results and the full prompt remain here. */
+  compact?: boolean;
 }) {
   const ai = useAiTools();
   const platform = useFrontendPlatform();
@@ -54,8 +56,9 @@ export function CodexHandoffPanel({ handoff, action, disabled, onPrepare, onClea
       setPathNotice(t('应用文件夹的路径已复制。'));
     } catch { setPathNotice(t('路径没能复制，请点「{open}」后在文件管理器里查看。', { open: t(platform.openFolderLabel) })); }
   }
+  if (compact && newHandoff && !handoff && !feedback) return null;
   return <section className="detail-actions detail-handoff" aria-label={t("应用操作与提示词")}>
-    {newHandoff ? <>
+    {compact && newHandoff ? null : newHandoff ? <>
       <div className="ai-handoff-heading">{create
         ? <><h3>{named ? t('和 {tool} 一起做出来', { tool }) : t('和你的 AI 工具一起做出来')}</h3><p>{named ? t('点下面的按钮，在 {tool} 里说你想做个什么样的应用。不用懂代码。', { tool }) : t('点下面的按钮，在你的 AI 工具里说你想做个什么样的应用。不用懂代码。')}</p></>
         : <><h3>{t('改成你想要的样子')}</h3><p>{named ? t('点下面的按钮，在 {tool} 里说你想怎么改。不用懂代码。', { tool }) : t('点下面的按钮，在你的 AI 工具里说你想怎么改。不用懂代码。')}</p></>}</div>

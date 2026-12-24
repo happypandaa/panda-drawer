@@ -294,7 +294,7 @@ test('Launcher items show icon, name and one type or status line, with contextua
   await key(entry, 'F10', { shiftKey: true });
   const menu = document.querySelector('[role="menu"]');
   assert.ok(menu);
-  assert.equal(document.activeElement.getAttribute('aria-label'), `查看应用「${project.name}」的详情`);
+  assert.equal(document.activeElement.getAttribute('aria-label'), `打开应用「${project.name}」`);
   await key(document.activeElement, 'Escape');
   assert.equal(document.querySelector('[role="menu"]') === null, true);
   assert.equal(document.activeElement === entry, true);

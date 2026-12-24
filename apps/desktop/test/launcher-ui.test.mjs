@@ -106,16 +106,15 @@ test('Menu has a keyboard entry, arrow navigation, Escape closing and focus retu
   await key(trigger, 'F10', { shiftKey: true });
   assert.equal(tile().getAttribute('aria-expanded'), 'true');
   assert.equal(menu().getAttribute('aria-label'), '应用「My actual app」操作');
-  assert.match(menu().textContent, /应用/);
-  assert.equal(document.activeElement.getAttribute('aria-label'), '查看应用「My actual app」的详情');
-  await key(document.activeElement, 'ArrowDown');
-  assert.equal(document.activeElement.getAttribute('aria-label'), '删除应用「My actual app」');
-  await key(document.activeElement, 'ArrowDown');
-  assert.equal(document.activeElement.getAttribute('aria-label'), '查看应用「My actual app」的详情');
+  const labels = ['打开应用「My actual app」', '告诉 AI 怎么改 · My actual app', '查看应用「My actual app」的详情', '删除应用「My actual app」', '打开应用「My actual app」'];
+  for (const [index, label] of labels.entries()) {
+    if (index) await key(document.activeElement, 'ArrowDown');
+    assert.equal(document.activeElement.getAttribute('aria-label'), label);
+  }
   await key(document.activeElement, 'End');
   assert.equal(document.activeElement.getAttribute('aria-label'), '删除应用「My actual app」');
   await key(document.activeElement, 'Home');
-  assert.equal(document.activeElement.getAttribute('aria-label'), '查看应用「My actual app」的详情');
+  assert.equal(document.activeElement.getAttribute('aria-label'), '打开应用「My actual app」');
   await key(document.activeElement, 'Escape');
   assert.equal(menu(), null);
   assert.equal(document.activeElement, trigger);
@@ -140,7 +139,7 @@ test('Menu focuses its first action only after positioning makes it visible', as
     await openMenu();
     assert.equal(menu().style.visibility, 'visible');
     assert.equal(hiddenAttempts.length, 0);
-    assert.equal(document.activeElement.getAttribute('aria-label'), '查看应用「My actual app」的详情');
+    assert.equal(document.activeElement.getAttribute('aria-label'), '打开应用「My actual app」');
   } finally {
     window.HTMLElement.prototype.focus = originalFocus;
   }
@@ -195,34 +194,51 @@ test('A download into a user-owned folder keeps its source label and exposes rem
   assert.match(description(), /本机文件夹/);
 
   await openMenu();
-  const caption = menu().querySelector('.launcher-menu-caption');
-  assert.equal(caption.querySelector('strong').textContent, '下载的应用');
-  assert.match(caption.textContent, /放在你选的文件夹/);
-  assert.equal(caption.querySelector('code').textContent, fixture.projectRoot);
-  assert.match(caption.textContent, /2\.0 KB/);
+  const source = menu().querySelector('.launcher-menu-source');
+  assert.equal(source.querySelector('small').textContent, '作者');
+  assert.equal(source.querySelector('strong').textContent, 'example');
   const remove = menu().querySelector('[aria-label="把「My actual app」移出小抽屉"]');
   assert.ok(remove);
   assert.equal(remove.classList.contains('danger'), false);
-  assert.equal(document.getElementById(remove.getAttribute('aria-describedby')).textContent, '文件夹不会被删除');
+  assert.equal(document.getElementById(remove.getAttribute('aria-describedby')).textContent, '文件夹保留');
   await click(remove);
   assert.equal(removes, 1);
 });
 
-test('Managed downloads retain deletion and show normalized repositories or the raw source', async () => {
-  for (const [url, repoLine] of [
-    ['https://gitee.com/example/notes.git', 'Gitee · example/notes'],
-    ['https://example.invalid/legacy-source', 'https://example.invalid/legacy-source'],
+test('Managed downloads always name an author, or the raw source when it cannot be read', async () => {
+  let pages = 0;
+  for (const [gitSource, sourceText] of [
+    [{ url: 'https://gitee.com/example/notes.git' }, '作者example'],
+    [{ url: 'https://github.com/example/notes.git', adapted: true }, '原作者example'],
+    [{ url: 'https://example.invalid/legacy-source' }, '下载的应用https://example.invalid/legacy-source'],
   ]) {
-    await render(ProjectCard, { project: { ...fixture, gitSource: { url, branch: null } } });
+    await render(ProjectCard, { project: { ...fixture, gitSource: { branch: null, ...gitSource } }, onOpenSource: () => pages++ });
     assert.equal(tile().querySelector('.launcher-name .project-source-dot'), null);
     await openMenu();
-    const caption = menu().querySelector('.launcher-menu-caption');
-    assert.equal(caption.querySelector('strong').textContent, '下载的应用');
-    assert.ok(caption.textContent.includes(repoLine));
-    assert.match(caption.textContent, /空间尚未统计/);
+    const source = menu().querySelector('.launcher-menu-source');
+    assert.equal(source.querySelector('.launcher-menu-source-copy').textContent, sourceText);
     assert.ok(menu().querySelector('[aria-label="删除应用「My actual app」"]').classList.contains('danger'));
-    await key(document.activeElement, 'Escape');
+    if (source.tagName === 'BUTTON') await click(source); else await key(document.activeElement, 'Escape');
+    assert.equal(menu(), null);
   }
+  assert.equal(pages, 2, 'Only a known author links to a project page');
+});
+
+test('Local and created apps say whose folder it is instead of naming an author', async () => {
+  const calls = [];
+  const props = { onEnter: () => calls.push('open'), onOpenFolder: () => calls.push('folder'), onDetails: () => calls.push('details') };
+  await render(ProjectCard, { ...props, project: { ...fixture, ownership: 'user' } });
+  await openMenu();
+  assert.equal(menu().querySelector('.launcher-menu-source').textContent, `你的本机文件夹${fixture.projectRoot}`);
+  assert.equal(menu().querySelector('.launcher-menu-source').tagName, 'DIV');
+  await click(menu().querySelector('[aria-label="打开「My actual app」的应用文件夹"]'));
+  await openMenu(); await click(menu().querySelector('[aria-label="打开应用「My actual app」"]'));
+  // Without one-click handoff, the details still offer the prompt.
+  await openMenu(); await click(menu().querySelector('[aria-label="告诉 AI 怎么改 · My actual app"]'));
+  assert.deepEqual(calls, ['folder', 'open', 'details']);
+  await render(ProjectCard, { ...props, project: fixture });
+  await openMenu();
+  assert.equal(menu().querySelector('.launcher-menu-source').textContent, '你新建的应用');
 });
 
 test('An unreadable registration exposes a neutral review with no ownership claim', async () => {
@@ -230,9 +246,9 @@ test('An unreadable registration exposes a neutral review with no ownership clai
   assert.equal(tile().querySelector('.launcher-name .project-source-dot'), null);
   assert.doesNotMatch(description(), /本机文件夹/);
   await openMenu();
-  const caption = menu().querySelector('.launcher-menu-caption');
-  assert.equal(caption.querySelector('strong').textContent, '来源待核对');
-  assert.equal(caption.querySelector('code'), null);
+  const source = menu().querySelector('.launcher-menu-source');
+  assert.equal(source.textContent, '来源待核对');
+  assert.doesNotMatch(menu().textContent, /怎么改|应用文件夹/);
   assert.ok(menu().querySelector('[aria-label="核对「My actual app」的清理范围"]'));
   assert.equal(menu().querySelector('.launcher-menu-item.danger'), null);
 });
@@ -317,7 +333,7 @@ test('Apps with a backend use the same launcher and configuration entry as apps 
  let enters = 0;
  await render(ProjectCard, {project: {...fixture, hasBackend: true, state: 'needsConfiguration'}, onEnter: () => enters++});
  assert.equal(enter().disabled, false); assert.match(description(), /需要配置/); await click(enter()); assert.equal(enters,1);
- await openMenu(); assert.equal(menu().querySelectorAll('[role="menuitem"]').length,2); assert.doesNotMatch(menu().textContent,/Node 服务应用|网页应用/);
+ await openMenu(); assert.deepEqual([...menu().querySelectorAll('[role="menuitem"]')].map(item => item.textContent),['打开','告诉 AI 怎么改','查看详情','删除应用']); assert.doesNotMatch(menu().textContent,/Node 服务应用|网页应用/);
 });
 test('A pending unified app entry disables actions while retaining accessible configuration status', async () => {
  await render(ProjectCard, {opening: true, detailsDisabled: true, project: {...fixture,hasBackend: true,state:'needsConfiguration'}});

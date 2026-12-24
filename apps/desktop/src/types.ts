@@ -31,7 +31,7 @@ export interface ProjectInfo {
   hasBackend: boolean;
   isAgent: boolean;
   ownership: 'user' | 'platform';
-  gitSource?: { url: string; branch: string | null; catalogId?: string | null } | null;
+  gitSource?: { url: string; branch: string | null; catalogId?: string | null; adapted?: boolean } | null;
   state: 'ready' | 'needsBuild' | 'entryMissing' | 'needsConfiguration' | 'missing' | 'error' | 'maintenance' | 'recoveryRequired';
   issues: string[];
   objectLayout?: ObjectLayout | null;

@@ -166,6 +166,7 @@ export function ProjectDeleteDialog({ project, status, task, instanceId, disable
   const sourceReason = ownership === 'user'
     ? source.kind === 'downloaded' ? t("这个应用下载到了你选的文件夹。小抽屉记录它的位置，并在需要时运行应用。")
       : t("这个文件夹由你保管。小抽屉记录它的位置，并在需要时运行应用。")
+    : source.adapted ? t("这个应用由你的 AI 改造，文件夹由小抽屉管理。")
     : source.kind === 'downloaded'
       ? t("这个应用是小抽屉帮你下载的，文件夹由小抽屉管理。")
       : source.kind === 'created'

@@ -1,9 +1,9 @@
 import { t, useLocale } from './i18n';
 import { localizedProject } from './app-localization';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { FolderMinus, Info, Ellipsis, Trash2 } from 'lucide-react';
-import { bytesText } from './storage-utils';
+import { ArrowUpRight, FolderMinus, FolderOpen, Info, Ellipsis, MessageCircle, Play, Trash2 } from 'lucide-react';
+import { useAiTools } from './AiToolsProvider';
 import { projectSource } from './project-source';
 import type { MaintenanceStatus, ProjectInfo, TaskRecord } from './types';
 
@@ -30,7 +30,7 @@ export function iconSlot(id: string) {
 }
 
 export type LauncherState = { label: string; tone: 'idle' | 'running' | 'busy' | 'attention' | 'error' };
-type LauncherAction = { label: string; accessibleLabel: string; description?: string; disabled: boolean; danger?: boolean; icon: ReactNode; run: () => void };
+type LauncherAction = { label: string; accessibleLabel: string; description?: string; disabled: boolean; danger?: boolean; primary?: boolean; dialog?: boolean; group: number; icon: ReactNode; run: () => void };
 
 export function launcherMenuPosition(anchor: { top: number; bottom: number; right: number }, menu: { width: number; height: number }, viewport: { width: number; height: number }) {
   const margin = 8;
@@ -52,7 +52,7 @@ export function launcherMenuPosition(anchor: { top: number; bottom: number; righ
   };
 }
 
-function LauncherTile({ id, name, iconDataUrl, disabled, title, opening, statuses, launcherState, description, notice, metadata, source, actions, onEnter }: {
+function LauncherTile({ id, name, iconDataUrl, disabled, title, opening, statuses, launcherState, description, notice, source, actions, sourceDisabled, onOpenSource, onEnter }: {
   id: string;
   name: string;
   iconDataUrl?: string | null;
@@ -63,9 +63,10 @@ function LauncherTile({ id, name, iconDataUrl, disabled, title, opening, statuse
   launcherState: LauncherState;
   description?: string;
   notice?: string;
-  metadata?: string;
   source: ReturnType<typeof projectSource>;
   actions: LauncherAction[];
+  sourceDisabled: boolean;
+  onOpenSource?: () => void;
   onEnter: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -83,10 +84,11 @@ function LauncherTile({ id, name, iconDataUrl, disabled, title, opening, statuse
   const tooltip = [name, runtimeLabel, ...statuses.map(value => t(value)), notice ? t(notice) : notice, title ? t(title) : title].filter(Boolean).join(' · ');
   const sourceLabel = {
     downloaded: t("下载的应用"),
-    created: t("新建的应用"),
-    local: t("本机文件夹"),
+    created: t("你新建的应用"),
+    local: t("你的本机文件夹"),
     unknown: t("来源待核对"),
   }[source.kind];
+  const sourceNote = source.path ?? source.url;
 
   function restoreFocus() {
     (disabled ? rootRef.current : entryRef.current)?.focus({ preventScroll: true });
@@ -112,7 +114,7 @@ function LauncherTile({ id, name, iconDataUrl, disabled, title, opening, statuse
   }, [menuOpen, contextPoint]);
 
   useLayoutEffect(() => {
-    if (menuOpen && menuPosition) menuRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
+    if (menuOpen && menuPosition) menuRef.current?.querySelector<HTMLButtonElement>('.launcher-menu-item:not(:disabled)')?.focus({ preventScroll: true });
   }, [menuOpen, menuPosition]);
 
   useEffect(() => {
@@ -171,26 +173,30 @@ function LauncherTile({ id, name, iconDataUrl, disabled, title, opening, statuse
     {!unavailable && <button type="button" className="launcher-more" tabIndex={-1} aria-label={t("「{p0}」的更多操作", { p0: String(name) })} title={t("更多操作")} onPointerDown={event => event.stopPropagation()} onMouseDown={event => event.preventDefault()} onClick={event => { event.stopPropagation(); if (menuOpen) closeMenu(); else openMenu(); }}><Ellipsis size={15} aria-hidden="true" /></button>}
     <span id={descriptionId} className="sr-only" aria-live="polite">{summary}</span>
     {menuOpen && createPortal(<div ref={menuRef} id={menuId} className="launcher-menu" role="menu" aria-label={t("应用「{p0}」操作", { p0: String(name) })} data-placement={menuPosition?.placement} style={{ position: 'fixed', right: 'auto', left: menuPosition?.left ?? 0, top: menuPosition?.top ?? 0, maxWidth: menuPosition?.maxWidth, maxHeight: menuPosition?.maxHeight, overflowY: 'auto', zIndex: 80, visibility: menuPosition ? 'visible' : 'hidden' }} onKeyDown={moveMenuFocus}>
-      <div className="launcher-menu-caption" role="presentation">
-        <strong>{source.isLocal && <span className="project-source-dot" aria-hidden="true" />}{sourceLabel}</strong>
-        {source.kind === 'downloaded' && source.isLocal && <span>{t("放在你选的文件夹")}</span>}
-        {source.host && source.repository && <span>{source.host} · {source.repository}</span>}
-        {(source.path || source.url) && <code>{source.path || source.url}</code>}
-        {metadata && <span>{metadata}</span>}
-      </div>
+      {source.author ? <button type="button" role="menuitem" tabIndex={-1} className="launcher-menu-source is-author" disabled={sourceDisabled || !onOpenSource} aria-label={source.adapted ? t("打开原作者「{author}」的项目主页", { author: source.author }) : t("打开作者「{author}」的项目主页", { author: source.author })} onClick={() => { closeMenu(true); onOpenSource?.(); }}>
+        <span className="source-avatar" aria-hidden="true">{launcherMonogram(source.author)}</span>
+        <span className="launcher-menu-source-copy"><small>{source.adapted ? t("原作者") : t("作者")}</small><strong>{source.author}</strong></span>
+        <ArrowUpRight size={15} aria-hidden="true" />
+      </button> : <div className="launcher-menu-source" role="presentation">
+        <span className="launcher-menu-source-copy"><strong>{source.isLocal && <span className="project-source-dot" aria-hidden="true" />}{sourceLabel}</strong>{sourceNote && <small title={sourceNote}>{sourceNote}</small>}</span>
+      </div>}
       {statuses.length > 0 && <div className="launcher-menu-status" role="presentation">{statuses.map(value => t(value)).join(' · ')}</div>}
       {actions.map((action, index) => {
         const helpId = action.description ? `${menuId}-help-${index}` : undefined;
-        return <button key={action.accessibleLabel} role="menuitem" tabIndex={-1} type="button" className={`launcher-menu-item${action.danger ? ' danger' : ''}`} disabled={action.disabled} aria-label={action.accessibleLabel} aria-describedby={helpId} aria-haspopup="dialog" onClick={() => { closeMenu(true); action.run(); }}>
-          {action.icon}
-          <span className="launcher-menu-action-copy">{action.label}{action.description && <small id={helpId}>{action.description}</small>}</span>
-        </button>;
+        return <Fragment key={action.accessibleLabel}>
+          {index > 0 && actions[index - 1].group !== action.group && <div className="launcher-menu-separator" role="separator" />}
+          <button role="menuitem" tabIndex={-1} type="button" className={`launcher-menu-item${action.danger ? ' danger' : ''}${action.primary ? ' primary' : ''}`} disabled={action.disabled} aria-label={action.accessibleLabel} aria-describedby={helpId} aria-haspopup={action.dialog ? 'dialog' : undefined} onClick={() => { closeMenu(true); action.run(); }}>
+            {action.icon}
+            <span className="launcher-menu-action-copy">{action.label}</span>
+            {action.description && <small id={helpId}>{action.description}</small>}
+          </button>
+        </Fragment>;
       })}
     </div>, document.body)}
   </article>;
 }
 
-export function ProjectCard({ project, status, task, blocked, opening, deletingDisabled, detailsDisabled = false, running = false, hasIssue = false, onEnter, onDetails, onDelete }: {
+export function ProjectCard({ project, status, task, blocked, opening, deletingDisabled, detailsDisabled = false, running = false, hasIssue = false, onEnter, onDetails, onDelete, onOpenFolder, onOpenSource }: {
   project: ProjectInfo;
   /** A background problem reported for this app (shown in 需要处理), even while its files look ready. */
   hasIssue?: boolean;
@@ -204,14 +210,16 @@ export function ProjectCard({ project, status, task, blocked, opening, deletingD
   onEnter: () => void;
   onDetails: () => void;
   onDelete: () => void;
+  onOpenFolder?: () => void;
+  /** Opens the public page of the repository this app came from. */
+  onOpenSource?: () => void;
 }) {
   const { locale } = useLocale();
+  const ai = useAiTools();
   project = localizedProject(project, locale);
   const source = projectSource(project);
   const state = status?.recoveryRequired ? 'recoveryRequired' : status?.mode === 'maintenance' ? 'maintenance' : project.state;
   const taskStatus = !task || task.final ? null : task.type === 'storageScan' ? t("正在统计空间") : t("任务进行中");
-  const size = project.storage?.currentProject;
-  const metadata = size?.totalBytes != null ? `${bytesText(size.totalBytes)}${size.stale ? t(" · 待扫描") : size.complete === false ? t(" · 部分统计") : ''}` : t("空间尚未统计");
   const launcherState: LauncherState = opening ? { label: t("进入中…"), tone: 'busy' }
     // Counting storage runs quietly in the background; only real work (build, delete…) marks the tile busy.
     : taskStatus && task?.type !== 'storageScan' ? { label: taskStatus, tone: 'busy' }
@@ -225,7 +233,7 @@ export function ProjectCard({ project, status, task, blocked, opening, deletingD
     ? {
         label: t("移出小抽屉"),
         accessibleLabel: t("把「{name}」移出小抽屉", { name: project.name }),
-        description: t("文件夹不会被删除"),
+        description: t("文件夹保留"),
         icon: <FolderMinus size={15} aria-hidden="true" />,
       }
     : source.ownership === 'platform'
@@ -240,13 +248,19 @@ export function ProjectCard({ project, status, task, blocked, opening, deletingD
           accessibleLabel: t("核对「{name}」的清理范围", { name: project.name }),
           icon: <Info size={15} aria-hidden="true" />,
         };
+  const entryDisabled = blocked || (!running && !['ready', 'needsConfiguration'].includes(project.state)) || project.webRuntime?.state === 'closing' || opening;
+  const modifyLabel = t('告诉 {tool} 怎么改', { tool: ai.buttonTool });
   return <LauncherTile id={project.id} name={project.name} iconDataUrl={project.iconDataUrl} launcherState={launcherState}
-    disabled={blocked || (!running && !['ready', 'needsConfiguration'].includes(project.state)) || project.webRuntime?.state === 'closing' || opening} opening={opening} onEnter={onEnter}
+    disabled={entryDisabled} opening={opening} onEnter={onEnter}
     title={project.state !== 'ready' ? t("请先在详情中检查状态或构建应用") : blocked ? t("请先处理应用维护或等待存放位置任务完成") : undefined}
-    description={project.description} metadata={metadata} source={source}
+    description={project.description} source={source} sourceDisabled={detailsDisabled} onOpenSource={onOpenSource}
     statuses={[state !== 'ready' ? t(labels[state]) : null, taskStatus, opening ? t("进入中…") : null].filter((value): value is string => Boolean(value))}
     actions={[
-      { label: t("查看详情"), accessibleLabel: t("查看应用「{p0}」的详情", { p0: String(project.name) }), disabled: detailsDisabled, icon: <Info size={15} aria-hidden="true" />, run: onDetails },
-      { ...deleteAction, disabled: deletingDisabled, run: onDelete },
+      { group: 0, primary: true, label: t("打开"), accessibleLabel: t("打开应用「{name}」", { name: project.name }), disabled: entryDisabled || detailsDisabled, icon: <Play size={15} aria-hidden="true" />, run: onEnter },
+      // Without one-click handoff the details still offer the prompt to copy.
+      ...(source.ownership ? [{ group: 0, label: modifyLabel, accessibleLabel: `${modifyLabel} · ${project.name}`, disabled: detailsDisabled || ai.busy, icon: <MessageCircle size={15} aria-hidden="true" />, run: () => { if (ai.enabled) void ai.handoff({ appId: project.id, appName: project.name }); else onDetails(); } }] : []),
+      ...(source.ownership && onOpenFolder ? [{ group: 1, label: t("打开应用文件夹"), accessibleLabel: t("打开「{name}」的应用文件夹", { name: project.name }), disabled: detailsDisabled || project.state === 'missing', icon: <FolderOpen size={15} aria-hidden="true" />, run: onOpenFolder }] : []),
+      { group: 1, dialog: true, label: t("查看详情"), accessibleLabel: t("查看应用「{p0}」的详情", { p0: String(project.name) }), disabled: detailsDisabled, icon: <Info size={15} aria-hidden="true" />, run: onDetails },
+      { group: 2, dialog: true, ...deleteAction, disabled: deletingDisabled, run: onDelete },
     ]} />;
 }

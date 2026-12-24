@@ -139,3 +139,60 @@
 /* Other items rendered straight into the zero-padding details dialog: the start-failed AI help button and the "more notices" link. */
 :root[data-theme] .software-detail-modal .detail-overview > .text-button:first-child { margin: 20px 32px 0; padding: 0; color: var(--radio-focus); }
 :root[data-theme] .software-detail-modal > .modal-content > .notice-more { margin: 0 32px 8px; padding: 0; }
+
+/* Author-first details (2026-12-24): name, then who made it, then one row of equal-height actions. */
+:root { --source-card: #f4f1fb; --source-card-hover: #eae4f9; }
+:root[data-theme='dark'] { --source-card: #24202f; --source-card-hover: #2e283d; }
+.source-avatar { display: grid; flex: none; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--radio-accent); color: var(--radio-accent-text); font-size: 15px; font-weight: 700; line-height: 1; }
+.modal-title-line { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.modal-title-line > h2 { min-width: 0; }
+:root[data-theme] .software-detail-modal > .modal-header { align-items: flex-start; }
+:root[data-theme] .software-detail-modal > .modal-header .modal-title-group { align-items: flex-start; }
+:root[data-theme] .software-detail-modal > .modal-header .modal-title-line { min-height: 30px; margin-top: 3px; }
+:root[data-theme] .software-detail-modal > .modal-header h2 { font-weight: 700; }
+:root[data-theme] .software-detail-modal > .modal-header p { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--radio-secondary); font-size: 13px; line-height: 21px; }
+:root[data-theme] .software-detail-modal .modal-title-line .detail-status-badge { padding: 3px 10px; line-height: 18px; white-space: nowrap; }
+.application-detail-notices:empty { display: none; }
+
+.application-source { display: flex; align-items: center; gap: 14px; padding: 14px 16px 14px 18px; border: 1px solid var(--radio-line); border-radius: 16px; background: var(--radio-subtle); }
+.application-source.is-author { padding-block: 16px; border-color: transparent; background: var(--source-card); }
+.application-source .source-avatar { width: 48px; height: 48px; font-size: 20px; }
+.application-source-icon { display: grid; flex: none; place-items: center; width: 40px; height: 40px; border: 1px solid var(--radio-line); border-radius: 12px; background: var(--radio-surface); color: var(--radio-secondary); }
+.application-source-copy { display: grid; flex: 1; min-width: 0; }
+.application-source-copy > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-theme] .application-source-copy > small { color: var(--radio-secondary); font-size: 12px; line-height: 18px; }
+.application-source-copy > strong { color: var(--radio-text); font-size: 15px; font-weight: 600; line-height: 23px; }
+.application-source-copy .project-source-dot { margin-inline-end: 7px; }
+.application-source.is-author strong { font-size: 18px; font-weight: 700; line-height: 26px; }
+:root[data-theme] .application-source > button { flex: none; min-height: 36px; padding: 0 14px; border-color: var(--radio-line); border-radius: 10px; background: var(--radio-surface); color: var(--radio-text); font-size: 13px; }
+:root[data-theme] .application-source.is-author > button { color: var(--radio-accent-strong); }
+:root[data-theme] .application-source > button:hover:not(:disabled) { background: var(--radio-selected); }
+
+:root[data-theme] .software-detail-modal .application-primary-actions { gap: 10px; }
+:root[data-theme] .software-detail-modal .application-primary-actions > button { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; gap: 7px; min-height: 38px; padding: 0 16px; border-radius: 10px; font-size: 13px; font-weight: 600; line-height: 20px; white-space: nowrap; cursor: pointer; }
+:root[data-theme] .software-detail-modal .application-primary-actions > button:disabled { cursor: default; }
+:root[data-theme] .software-detail-modal .application-primary-actions > .primary-button { flex: 0 0 auto; padding: 0 20px 0 17px; }
+:root[data-theme] .application-ai-button { border: 1px solid var(--radio-accent-soft); color: var(--radio-accent-strong); background: var(--radio-accent-soft); }
+:root[data-theme] .application-ai-button:hover:not(:disabled) { border-color: var(--source-card-hover); background: var(--source-card-hover); }
+:root[data-theme] .application-remove-button { margin-left: auto; border: 1px solid var(--radio-line); color: var(--radio-text); background: var(--radio-surface); }
+:root[data-theme] .application-remove-button:hover:not(:disabled) { background: var(--radio-selected); }
+:root[data-theme] .application-remove-button.is-danger { border-color: var(--radio-danger-line); color: var(--radio-danger); background: var(--radio-danger-surface); }
+:root[data-theme] .application-remove-button.is-danger:hover:not(:disabled) { border-color: var(--radio-danger); background: var(--radio-danger-surface); }
+
+.application-detail-card { overflow: hidden; border: 1px solid var(--radio-line); border-radius: 16px; }
+:root[data-theme] .software-detail-modal .application-detail-card .application-detail-information { border: 0; border-radius: 0; }
+.application-detail-card > .application-detail-information > .application-detail-row { min-height: 52px; padding: 9px 10px 9px 18px; }
+.application-detail-row-action { display: flex; gap: 8px; }
+.application-detail-row dd > code { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.application-detail-row dd > .project-source-dot { float: left; margin: 7px 7px 0 0; }
+.application-detail-card > .application-detail-more > summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 48px; padding: 0 18px; border-top: 1px solid var(--radio-line); color: var(--radio-text); font-size: 13px; list-style: none; }
+.application-detail-card > .application-detail-more > summary::-webkit-details-marker { display: none; }
+.application-detail-card > .application-detail-more > summary > span { display: inline-flex; align-items: center; gap: 8px; color: var(--radio-muted); font-size: 12px; }
+.application-detail-card > .application-detail-more[open] > summary svg { transform: rotate(180deg); }
+.application-detail-card > .application-detail-more[open] > summary { border-bottom: 1px solid var(--radio-line); }
+.application-detail-card > .application-detail-more > :not(summary) { margin-top: 0; }
+:root[data-theme] .software-detail-modal .application-detail-more > .detail-overview-body { gap: 20px; padding: 18px; }
+:root[data-theme] .software-detail-modal .application-detail-more .detail-overview-body h3 { font-size: 14px; line-height: 22px; }
+:root[data-theme] .software-detail-modal .application-detail-more .detail-description { margin: 6px 0 0; font-size: 13px; }
+:root[data-theme] .software-detail-modal .application-detail-more .application-detail-information { border: 1px solid var(--radio-line); border-radius: 12px; }
+@media (max-width: 720px) { .application-details { padding-inline: 24px; } }
