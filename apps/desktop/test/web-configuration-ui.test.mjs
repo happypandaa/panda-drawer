@@ -128,22 +128,6 @@ test('Platform metadata and configuration text switch immediately while an ordin
   assert.equal(fields[0].label, '公开名称');
 });
 
-test('The device disclosure localizes the pointer lock label and declared purpose', async () => {
-  const app = project();
-  app.manifest.runtimeRequirements = { devices: { pointerLock: { purpose: '移动鼠标瞄准' } } };
-  app.manifest.localization = { en: { runtimeRequirements: { devices: { pointerLock: { purpose: 'Move the mouse to aim' } } } } };
-  await setup(baseInvoke(async (command, args) => {
-    if (command === 'set_ui_locale') return args.locale;
-    throw Error(`Unexpected native request: ${command}`);
-  }));
-  await render(overview({ project: app, configureRequest: undefined }));
-  const disclosure = document.querySelector('.detail-requirements');
-  assert.match(disclosure.textContent, /鼠标锁定 · 移动鼠标瞄准/);
-  await act(async () => setLocale('en'));
-  assert.match(disclosure.textContent, /Pointer lock · Move the mouse to aim/);
-  assert.equal(app.manifest.runtimeRequirements.devices.pointerLock.purpose, '移动鼠标瞄准');
-});
-
 test('ordinary web page without SDK saves typed public values and never starts an application', async () => {
   const calls = []; let saved = 0;
   await setup(baseInvoke(async (command, args) => {

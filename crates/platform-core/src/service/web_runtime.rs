@@ -224,16 +224,22 @@ impl WebRuntimeManager {
         drop(coordination);
         instance
     }
+    fn running_entry(&self, id: &str) -> Option<Arc<Instance>> {
+        let entry = self.entries.lock().unwrap().get(id).cloned()?;
+        (entry.status().state == "running" && !entry.close_requested.load(Ordering::Acquire))
+            .then_some(entry)
+    }
+    pub fn is_running(&self, id: &str) -> bool {
+        self.running_entry(id).is_some()
+    }
     pub fn device_declared(&self, id: &str, device: &str) -> bool {
-        let entry = self.entries.lock().unwrap().get(id).cloned();
-        entry.is_some_and(|entry| {
-            if entry.status().state != "running" || entry.close_requested.load(Ordering::Acquire) {
-                return false;
-            }
+        self.running_entry(id).is_some_and(|entry| {
             let policy = entry.policy.lock().unwrap();
-            policy
-                .as_ref()
-                .is_some_and(|policy| policy.devices().declared(device))
+            policy.as_ref().is_some_and(|policy| match device {
+                "camera" => policy.devices().camera.is_some(),
+                "microphone" => policy.devices().microphone.is_some(),
+                _ => false,
+            })
         })
     }
     #[cfg(test)]

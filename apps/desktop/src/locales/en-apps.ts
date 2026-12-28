@@ -326,7 +326,6 @@ const enApps: Record<string, string> = {
   " · 发送数据：{p0}": "· Data sent: {p0}",
   "摄像头": "Camera",
   "麦克风": "Microphone",
-  "鼠标锁定": "Pointer lock",
   "未声明外部连接或设备用途。": "No external connections or device uses declared.",
   "详细运行信息": "Detailed runtime information",
   "删除范围或应用身份不符，请重新核对。": "The deletion scope or app identity does not match. Check again.",

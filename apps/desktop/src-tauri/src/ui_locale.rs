@@ -153,6 +153,7 @@ pub(super) fn text(source: &str) -> &str {
         ("en", "熊猫小抽屉") => "Panda Drawer",
         ("en", "告诉 {tool} 怎么改") => "Tell {tool} what to change",
         ("en", "重新加载") => "Reload",
+        ("en", "按 Esc 释放鼠标") => "Press Esc to release the mouse",
         ("en", "启动失败") => "Could not start the app",
         ("en", "请查看应用日志，修好后重新加载。") => "Check the app logs, fix the issue, then reload.",
         ("en", "后端启动检查接口没有返回成功结果。") => "The backend startup check did not succeed.",

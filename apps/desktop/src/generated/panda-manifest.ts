@@ -182,7 +182,6 @@ export interface LocalizedRuntimeRequirements {
 export interface LocalizedDeviceRequirements {
   camera?: LocalizedDeviceRequirement;
   microphone?: LocalizedDeviceRequirement;
-  pointerLock?: LocalizedDeviceRequirement;
 }
 /**
  * This interface was referenced by `undefined`'s JSON-Schema
@@ -232,7 +231,6 @@ export interface RuntimePolicy {
 export interface DeviceRequirements {
   camera?: DeviceRequirement;
   microphone?: DeviceRequirement;
-  pointerLock?: DeviceRequirement;
 }
 /**
  * This interface was referenced by `undefined`'s JSON-Schema
@@ -279,7 +277,6 @@ export interface AppWindowConfig {
 export interface DeviceRequirements1 {
   camera?: DeviceRequirement;
   microphone?: DeviceRequirement;
-  pointerLock?: DeviceRequirement;
 }
 /**
  * This interface was referenced by `undefined`'s JSON-Schema

@@ -35,7 +35,7 @@ pub struct NetworkRequirement {
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct DeviceRequirements {
     #[serde(
         default,
@@ -49,23 +49,6 @@ pub struct DeviceRequirements {
         skip_serializing_if = "Option::is_none"
     )]
     pub camera: Option<DeviceRequirement>,
-    #[serde(
-        default,
-        deserialize_with = "present_device",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub pointer_lock: Option<DeviceRequirement>,
-}
-
-impl DeviceRequirements {
-    pub(crate) fn declared(&self, device: &str) -> bool {
-        match device {
-            "camera" => self.camera.is_some(),
-            "microphone" => self.microphone.is_some(),
-            "pointerLock" => self.pointer_lock.is_some(),
-            _ => false,
-        }
-    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
@@ -138,13 +121,9 @@ impl RuntimePolicy {
                 entry.data_sent = required_text(&entry.data_sent, "dataSent")?;
             }
         }
-        for requirement in [
-            &mut policy.devices.microphone,
-            &mut policy.devices.camera,
-            &mut policy.devices.pointer_lock,
-        ]
-        .into_iter()
-        .flatten()
+        for requirement in [&mut policy.devices.microphone, &mut policy.devices.camera]
+            .into_iter()
+            .flatten()
         {
             requirement.purpose = required_text(&requirement.purpose, "purpose")?;
         }
@@ -352,10 +331,6 @@ mod tests {
             json!({"devices":{"camera":{}}}),
             json!({"devices":{"camera":null}}),
             json!({"devices":{"microphone":{"purpose":"\n"}}}),
-            json!({"devices":{"pointerLock":{"purpose":" "}}}),
-            json!({"devices":{"pointerLock":true}}),
-            json!({"devices":{"pointerLock":null}}),
-            json!({"devices":{"pointer_lock":{"purpose":"Aim"}}}),
             json!({"devices":{"screen":{"purpose":"share"}}}),
             json!({"network":{"scripts":[]}}),
             json!({"typo":{}}),

@@ -200,12 +200,6 @@ pub struct LocalizedDeviceRequirements {
         skip_serializing_if = "Option::is_none"
     )]
     pub microphone: Option<LocalizedDeviceRequirement>,
-    #[serde(
-        default,
-        deserialize_with = "present",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub pointer_lock: Option<LocalizedDeviceRequirement>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
@@ -353,14 +347,16 @@ impl LocalizedContent {
                 for (device, translation) in [
                     ("camera", &devices.camera),
                     ("microphone", &devices.microphone),
-                    ("pointerLock", &devices.pointer_lock),
                 ] {
                     if let Some(translation) = translation {
                         let path = format!("{path}.runtimeRequirements.devices.{device}");
                         let exists = manifest
                             .runtime_requirements
                             .as_ref()
-                            .is_some_and(|policy| policy.devices().declared(device));
+                            .is_some_and(|policy| match device {
+                                "camera" => policy.devices.camera.is_some(),
+                                _ => policy.devices.microphone.is_some(),
+                            });
                         if !exists {
                             return Err(invalid(&path, "引用的设备声明不存在"));
                         }

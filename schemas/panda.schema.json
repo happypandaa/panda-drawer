@@ -391,9 +391,6 @@
         },
         "microphone": {
           "$ref": "#/$defs/DeviceRequirement"
-        },
-        "pointerLock": {
-          "$ref": "#/$defs/DeviceRequirement"
         }
       },
       "type": "object"
@@ -523,9 +520,6 @@
           "$ref": "#/$defs/LocalizedDeviceRequirement"
         },
         "microphone": {
-          "$ref": "#/$defs/LocalizedDeviceRequirement"
-        },
-        "pointerLock": {
           "$ref": "#/$defs/LocalizedDeviceRequirement"
         }
       },

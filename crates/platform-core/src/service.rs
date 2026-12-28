@@ -597,6 +597,12 @@ impl RuntimeHandle {
         }
         Ok(())
     }
+    pub fn web_is_running(&self, id: &str) -> bool {
+        self.current()
+            .web_runtime
+            .as_ref()
+            .is_some_and(|manager| manager.is_running(id))
+    }
     pub fn device_permission_declared(&self, id: &str, device: &str) -> bool {
         self.current()
             .web_runtime

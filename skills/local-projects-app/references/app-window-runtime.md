@@ -19,9 +19,9 @@
 
 ## 鼠标锁定
 
-macOS 应用窗口根据当前生效的 `runtimeRequirements.devices.pointerLock.purpose` 和应用地址授权。Windows 沿用 WebView2 行为。请在开始按钮上提示「Esc 释放鼠标」，点击时调用 `canvas.requestPointerLock()`，监听 `pointerlockchange`，通过 `document.pointerLockElement === canvas` 确认锁定后再读取 `movementX/Y`。在暂停时调用 `document.exitPointerLock()`，失锁或失焦时清除按键和连发状态。不要自动重新捕获。
+macOS 上，正在运行的应用可在自己的窗口内直接使用标准 Pointer Lock API，无需在 `panda.json` 声明或接入 SDK。每个页面首次锁定成功时，小抽屉会短暂显示「按 Esc 释放鼠标」。Windows 沿用 WebView2 行为。
 
-浏览器内核可能不支持锁定或拒绝请求。处理 `pointerlockerror` 和返回的 Promise 拒绝，并为玩家提供窗口内瞄准等备用方式。应用重新加载后按新声明重新判断。
+在用户点击开始时调用 `canvas.requestPointerLock()`，监听 `pointerlockchange`，通过 `document.pointerLockElement === canvas` 确认锁定后再读取 `movementX/Y`。暂停时调用 `document.exitPointerLock()`，失锁或失焦时清除按键和连发状态。不要自动重新捕获。请处理 `pointerlockerror` 和返回的 Promise 拒绝，并为玩家提供窗口内瞄准等备用方式。
 
 ## 数据
 

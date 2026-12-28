@@ -605,26 +605,6 @@ fn localization_is_a_display_projection_without_sdk_or_language_binding() {
 }
 
 #[test]
-fn pointer_lock_purpose_is_localizable_only_when_declared() {
-    let mut input = localized_web();
-    input["localization"]["en"]["runtimeRequirements"]["devices"]["pointerLock"] =
-        json!({"purpose":"Aim in game"});
-    let error = parse(&input).unwrap_err().to_string();
-    assert!(
-        error.starts_with("localization.en.runtimeRequirements.devices.pointerLock"),
-        "{error}"
-    );
-    input["runtimeRequirements"]["devices"]["pointerLock"] = json!({"purpose":"战斗瞄准"});
-    let manifest = parse(&input).unwrap();
-    let serialized = serde_json::to_value(&manifest).unwrap();
-    assert_eq!(serialized["localization"], input["localization"]);
-    assert_eq!(
-        serialized["runtimeRequirements"]["devices"]["pointerLock"]["purpose"],
-        "战斗瞄准"
-    );
-}
-
-#[test]
 fn localization_references_only_declared_fields_options_origins_and_devices() {
     for (translation, path) in [
         (

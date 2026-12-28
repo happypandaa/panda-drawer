@@ -71,6 +71,14 @@ impl Profile {
         WebviewUrl::External(Url::parse("about:blank").unwrap())
     }
     pub(super) fn configure<'a>(&self, builder: ProjectBuilder<'a>) -> ProjectBuilder<'a> {
+        #[cfg(target_os = "macos")]
+        let builder = {
+            let message = crate::ui_locale::text("按 Esc 释放鼠标");
+            builder.initialization_script(
+                include_str!("business_web_dialogs/pointer-lock-hint.js")
+                    .replace("__ESC_HINT__", &serde_json::to_string(message).unwrap()),
+            )
+        };
         #[cfg(windows)]
         {
             builder
