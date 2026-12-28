@@ -119,10 +119,14 @@ impl Profile {
         }
         original()
     }
-    pub(super) fn bind_window(&self, window: &WebviewWindow) -> Result<(), ApiError> {
+    pub(super) fn bind_window(
+        &self,
+        window: &WebviewWindow,
+        pointer_lock: impl Fn(&Url) -> bool + Send + 'static,
+    ) -> Result<(), ApiError> {
         #[cfg(windows)]
         self.binding.bind_window(window)?;
-        super::business_web_dialogs::install(window)
+        super::business_web_dialogs::install(window, pointer_lock)
     }
     pub(super) fn creation_failed(&self) {
         #[cfg(windows)]

@@ -30,6 +30,20 @@ UTF-8 JSON；路径用 `/`，相对项目根。不能是绝对路径或越过项
 
 缺网页产物但声明构建时显示需要构建；后台运行文件须预先准备好。网页构建使用声明的 npm 脚本和 npm v2/v3 package-lock.json，不负责编译后台。
 
+## 鼠标锁定
+
+需要连续转动视角的应用可以在清单中声明用途。省略时 macOS 应用窗口默认拒绝锁定。
+
+```json
+"runtimeRequirements": {
+  "devices": {
+    "pointerLock": { "purpose": "战斗时转动视角，按 Esc 释放鼠标" }
+  }
+}
+```
+
+用途必须是非空文本。网页在用户点击时通过标准 Pointer Lock API 请求锁定，具体行为见[窗口与运行环境](app-window-runtime.md)。旧版小抽屉会拒绝不认识的清单字段。
+
 ## 配置
 
 ```json
@@ -83,7 +97,7 @@ UTF-8 JSON；路径用 `/`，相对项目根。不能是绝对路径或越过项
 }
 ```
 
-只接受 `zh-CN`、`en` 两个语言键。示例中的配置字段、选项、网络地址和设备必须已经在原声明中存在。`app` 只允许 `name/description`；配置按字段 `name` 引用，只允许 `label/description/placeholder/howToGet/options`，其中 options 按原选项 `value` 引用 label。网络按 `connect/images/media` 分组和原 `origin` 引用，只允许 `purpose/dataSent`；设备只允许已声明的 `camera/microphone.purpose`。
+只接受 `zh-CN`、`en` 两个语言键。示例中的配置字段、选项、网络地址和设备必须已经在原声明中存在。`app` 只允许 `name/description`；配置按字段 `name` 引用，只允许 `label/description/placeholder/howToGet/options`，其中 options 按原选项 `value` 引用 label。网络按 `connect/images/media` 分组和原 `origin` 引用，只允许 `purpose/dataSent`；设备只允许翻译已声明的 `camera`、`microphone` 和 `pointerLock` 的 `purpose`。
 
 逐字段覆盖，缺译回原字段；`howToGet` 是整个非空字符串数组的替换，选项 label 逐个覆盖。未知键、无效引用、错误类型、显式 `null`、空文字或空步骤数组拒绝，沿用原字段长度约束。译文不修改配置 name/value、默认值、required、secret、类型、路径、origin 或权限。
 

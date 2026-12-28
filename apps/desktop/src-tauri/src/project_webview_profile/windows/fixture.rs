@@ -373,7 +373,7 @@ fn open(
             "First document loaded before actual-directory verification",
         ));
     }
-    profile.bind_window(&window)?;
+    profile.bind_window(&window, |_| false)?;
     let (actual, pid, private) = binding::fixture_facts(&window)?;
     eprintln!("Actual project profile: id={id}, generation={}, pid={pid}, IsInPrivateModeEnabled={private}, udf={}",receipt.generation,actual.display());
     if private {

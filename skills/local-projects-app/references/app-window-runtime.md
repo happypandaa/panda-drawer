@@ -17,6 +17,12 @@
 - 页面主动发起的请求（`fetch`、XMLHttpRequest、WebSocket）只能访问本应用自己的地址，以及 panda.json 的 `runtimeRequirements.network.connect` 里声明的地址（每项写明 `origin`、`purpose`、`dataSent`），对方服务还要允许跨域。摄像头、麦克风要在 `runtimeRequirements.devices` 中写明用途，并经系统授权。
 - 带后台时，网页通过 apiPrefixes 声明的同源路径访问后台；网页外部请求仍按 runtimeRequirements 声明，后台网络请求不受网页策略约束。
 
+## 鼠标锁定
+
+macOS 应用窗口根据当前生效的 `runtimeRequirements.devices.pointerLock.purpose` 和应用地址授权。Windows 沿用 WebView2 行为。请在开始按钮上提示「Esc 释放鼠标」，点击时调用 `canvas.requestPointerLock()`，监听 `pointerlockchange`，通过 `document.pointerLockElement === canvas` 确认锁定后再读取 `movementX/Y`。在暂停时调用 `document.exitPointerLock()`，失锁或失焦时清除按键和连发状态。不要自动重新捕获。
+
+浏览器内核可能不支持锁定或拒绝请求。处理 `pointerlockerror` 和返回的 Promise 拒绝，并为玩家提供窗口内瞄准等备用方式。应用重新加载后按新声明重新判断。
+
 ## 数据
 
 - **文件数据**在项目 data/。应用启用 SDK 时，数据库为 `data/main.sqlite`，附件在 `data/attachments/`，首次使用时创建；数据库文件不存在就新建空库，文件损坏会报错，平台不会自动修复或重置。Node 后端写到 `APP_DATA_DIR`（即 data/）。

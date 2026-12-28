@@ -903,6 +903,15 @@ fn build_project_window(
     let permission_origin = launch_url.clone();
     let permission_handle = state.handle.clone();
     let permission_id = project_id.clone();
+    // Check the currently running document on every request, including after reload.
+    let allows_device = move |url: &Url, device: &str| {
+        let Ok(_io_lease) = permission_handle.io_lifetime().admit() else {
+            return false;
+        };
+        is_project_url(url, &permission_origin)
+            && permission_handle.device_permission_declared(&permission_id, device)
+    };
+    let media_permission = allows_device.clone();
     let navigation_app = app.clone();
     let new_window_app = app.clone();
     let window_identity = platform_core::app_windows::WindowIdentity::project(
@@ -978,14 +987,10 @@ fn build_project_window(
             }) else {
                 return PermissionResponse::Deny;
             };
-            let Ok(_io_lease) = permission_handle.io_lifetime().admit() else {
-                return PermissionResponse::Deny;
-            };
             let allowed = webview
                 .url()
                 .ok()
-                .is_some_and(|url| is_project_url(&url, &permission_origin))
-                && permission_handle.device_permission_declared(&permission_id, device);
+                .is_some_and(|url| media_permission(&url, device));
             if allowed {
                 PermissionResponse::Default
             } else {
@@ -1028,7 +1033,9 @@ fn build_project_window(
         receipt.clone(),
         native_admission,
     );
-    if let Err(issue) = profile.bind_window(&project_window) {
+    if let Err(issue) = profile.bind_window(&project_window, move |url| {
+        allows_device(url, "pointerLock")
+    }) {
         profile.abort_start(app, &project_window, receipt.generation);
         return Err(issue);
     }

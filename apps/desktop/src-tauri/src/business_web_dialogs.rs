@@ -1,17 +1,22 @@
-//! Business-page JavaScript dialogs, adapted to the native browser engine.
+//! Business-page UI delegate, adapted to the native browser engine.
 use platform_core::ApiError;
 use std::sync::{Arc, Mutex};
 
 #[cfg(target_os = "macos")]
 mod macos;
 
-pub(super) fn install(window: &tauri::WebviewWindow) -> Result<(), ApiError> {
+pub(super) fn install(
+    window: &tauri::WebviewWindow,
+    pointer_lock: impl Fn(&tauri::Url) -> bool + Send + 'static,
+) -> Result<(), ApiError> {
+    #[cfg(not(target_os = "macos"))]
+    let _ = pointer_lock;
     let result = Arc::new(Mutex::new(None));
     let reply = result.clone();
     window
         .with_webview(move |webview| {
             #[cfg(target_os = "macos")]
-            let configured = unsafe { macos::install(webview.inner()) };
+            let configured = unsafe { macos::install(webview.inner(), pointer_lock) };
             #[cfg(windows)]
             let configured = unsafe {
                 webview

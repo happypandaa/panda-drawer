@@ -231,11 +231,9 @@ impl WebRuntimeManager {
                 return false;
             }
             let policy = entry.policy.lock().unwrap();
-            policy.as_ref().is_some_and(|policy| match device {
-                "camera" => policy.devices().camera.is_some(),
-                "microphone" => policy.devices().microphone.is_some(),
-                _ => false,
-            })
+            policy
+                .as_ref()
+                .is_some_and(|policy| policy.devices().declared(device))
         })
     }
     #[cfg(test)]

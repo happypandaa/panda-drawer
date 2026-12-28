@@ -29,7 +29,7 @@ export function localizedRequirements(requirements: RuntimePolicy | undefined, l
     if (entries) network[kind] = entries.map(item => ({ ...item, ...translation.network?.[kind]?.[item.origin] }));
   }
   const devices = { ...requirements.devices };
-  for (const kind of ['camera', 'microphone'] as const) {
+  for (const kind of ['camera', 'microphone', 'pointerLock'] as const) {
     const requirement = devices[kind];
     if (requirement) devices[kind] = { ...requirement, ...translation.devices?.[kind] };
   }

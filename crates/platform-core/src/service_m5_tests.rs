@@ -119,6 +119,7 @@ async fn runtime_declarations_control_resource_policy_and_native_device_gate() {
     let mut manifest: Value =
         serde_json::from_slice(&std::fs::read(&manifest_path).unwrap()).unwrap();
     manifest["runtimeRequirements"] = json!({"network":{"connect":[{"origin":"https://api.example.com","purpose":"public test","dataSent":"query"}],"images":[{"origin":"https://images.example.com","purpose":"art","dataSent":"address"}]},"devices":{"camera":{"purpose":"local photo"}}});
+    manifest["runtimeRequirements"]["devices"]["pointerLock"] = json!({"purpose":"Aim in game"});
     std::fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
     assert!(!service
         .handle()
@@ -126,10 +127,16 @@ async fn runtime_declarations_control_resource_policy_and_native_device_gate() {
     assert!(!service
         .handle()
         .device_permission_declared(&project.id, "microphone"));
+    assert!(!service
+        .handle()
+        .device_permission_declared(&project.id, "pointerLock"));
     let (launch, window) = service.handle().launch_window(&project.id).await.unwrap();
     assert!(service
         .handle()
         .device_permission_declared(&project.id, "camera"));
+    assert!(service
+        .handle()
+        .device_permission_declared(&project.id, "pointerLock"));
     // An author edit cannot change the device grants of an active document.
     manifest["runtimeRequirements"] = json!({"devices":{"microphone":{"purpose":"new request"}}});
     std::fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
@@ -139,6 +146,9 @@ async fn runtime_declarations_control_resource_policy_and_native_device_gate() {
     assert!(!service
         .handle()
         .device_permission_declared(&project.id, "microphone"));
+    assert!(service
+        .handle()
+        .device_permission_declared(&project.id, "pointerLock"));
     let exchange = client.get(&launch.launch_url).send().await.unwrap();
     assert_eq!(exchange.status(), StatusCode::SEE_OTHER);
     assert_eq!(exchange.headers()[header::LOCATION], "/");
@@ -172,6 +182,15 @@ async fn runtime_declarations_control_resource_policy_and_native_device_gate() {
     assert!(!service
         .handle()
         .device_permission_declared(&project.id, "camera"));
+    assert!(!service
+        .handle()
+        .device_permission_declared(&project.id, "pointerLock"));
+    let (_, reopened) = service.handle().launch_window(&project.id).await.unwrap();
+    assert!(!service
+        .handle()
+        .device_permission_declared(&project.id, "pointerLock"));
+    drop(reopened);
+    service.handle().close_web(&project.id).await.unwrap();
     service.shutdown().await.unwrap();
 }
 
