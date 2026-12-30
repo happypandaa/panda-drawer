@@ -44,6 +44,7 @@ use tokio::{
 use tower::ServiceExt;
 use uuid::Uuid;
 
+mod html;
 mod unified;
 #[path = "service/web_runtime.rs"]
 mod web_runtime;
@@ -51,7 +52,6 @@ pub use unified::{ManagementRequest, NativeAppReload};
 
 const JSON_MAX: usize = 2_000_000;
 const FILE_MAX: u64 = 256_000_000;
-const ENTRY_MAX: u64 = 8_000_000;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2521,28 +2521,9 @@ async fn serve_project(
         project.validate_epoch(Some(&project.document_epoch))?;
         let relative = path.unwrap_or_else(|| project.manifest.web.entry.clone());
         let path = relative.as_str();
-        let mut file = crate::web_files::open(&project.root, &project.manifest, path)?;
+        let file = crate::web_files::open(&project.root, &project.manifest, path)?;
         let (csp, permissions) = policy(&project)?;
         let mut response = if is_html(path) {
-            if file.metadata().map_err(files::error)?.len() > ENTRY_MAX {
-                return Err(ApiError::new(
-                    "REQUEST_TOO_LARGE",
-                    "Project HTML exceeds the 8 MB test limit",
-                ));
-            }
-            let mut bytes = Vec::new();
-            file.by_ref()
-                .take(ENTRY_MAX + 1)
-                .read_to_end(&mut bytes)
-                .map_err(files::error)?;
-            if bytes.len() as u64 > ENTRY_MAX {
-                return Err(ApiError::new(
-                    "REQUEST_TOO_LARGE",
-                    "Project HTML exceeds the 8 MB test limit",
-                ));
-            }
-            let mut html = String::from_utf8(bytes)
-                .map_err(|_| ApiError::new("INVALID_PROJECT", "Project HTML must be UTF-8"))?;
             let safe_epoch = project
                 .document_epoch
                 .replace('&', "&amp;")
@@ -2558,13 +2539,7 @@ async fn serve_project(
                 policy_fingerprint(&project.manifest.runtime_requirements),
                 if project.manifest.platform.is_some() { crate::runtime_notice::script() } else { "" }
             );
-            let lower = html.to_ascii_lowercase();
-            let position = lower
-                .find("<head")
-                .and_then(|start| lower[start..].find('>').map(|end| start + end + 1))
-                .unwrap_or(0);
-            html.insert_str(position, &meta);
-            ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], html).into_response()
+            html::response(file, meta, lease, &state.io_lifetime).await?
         } else {
             stream_file(file, path, &headers, false, lease, &state.io_lifetime).await?
         };
@@ -2584,6 +2559,82 @@ async fn serve_project(
     .await;
     outcome.unwrap_or_else(|e| failure(e, Some(&id)))
 }
+fn file_body(
+    file: std::fs::File,
+    start: u64,
+    length: u64,
+    injection: Option<(u64, String)>,
+    lease: tokio::sync::OwnedRwLockReadGuard<()>,
+    lifetime: &crate::io_lifetime::IoLifetime,
+) -> Result<Body, ApiError> {
+    // The producer owns the actual descriptor and project gate, rather than a
+    // response future that can disappear while a blocking read is still alive.
+    let io_lease = lifetime.admit()?;
+    let lifetime = lifetime.clone();
+    let (sender, receiver) = tokio::sync::mpsc::channel(2);
+    let work = io_lease.hold(move || {
+        use std::io::Seek;
+        let _project_lease = lease;
+        let mut file = file;
+        let result = (|| -> std::io::Result<()> {
+            file.seek(std::io::SeekFrom::Start(start))?;
+            let mut reader = file.take(length);
+            let mut offset = 0;
+            let mut injection = injection;
+            loop {
+                if lifetime.check_open().is_err() || sender.is_closed() {
+                    return Ok(());
+                }
+                let mut buffer = vec![0; 65536];
+                let count = reader.read(&mut buffer)?;
+                if count == 0 {
+                    return Ok(());
+                }
+                buffer.truncate(count);
+                if let Some((at, meta)) = &injection {
+                    if *at <= offset + count as u64 {
+                        let pos = (*at - offset) as usize;
+                        buffer.splice(pos..pos, meta.bytes());
+                        injection = None;
+                    }
+                }
+                offset += count as u64;
+                // Wake as soon as the receiver frees a slot. A slow or
+                // unpolled body must still observe shutdown and migration.
+                if let Err(error) = sender.try_send(Ok(buffer)) {
+                    let item = error.into_inner();
+                    let runtime = tokio::runtime::Handle::current();
+                    loop {
+                        if lifetime.check_open().is_err() {
+                            return Ok(());
+                        }
+                        let ready = runtime.block_on(async {
+                            tokio::time::timeout(Duration::from_millis(5), sender.reserve()).await
+                        });
+                        match ready {
+                            Ok(Ok(slot)) => {
+                                slot.send(item);
+                                break;
+                            }
+                            Ok(Err(_)) => return Ok(()),
+                            Err(_) => continue,
+                        }
+                    }
+                }
+            }
+        })();
+        if let Err(error) = result {
+            let _ = sender.try_send(Err(error));
+        }
+    });
+    // This owned blocking task is deliberately not aborted with a response.
+    tokio::task::spawn_blocking(move || work.run_blocking());
+    Ok(Body::from_stream(stream::unfold(
+        receiver,
+        |mut receiver| async move { receiver.recv().await.map(|item| (item, receiver)) },
+    )))
+}
+
 async fn stream_file(
     file: std::fs::File,
     path: &str,
@@ -2638,53 +2689,7 @@ async fn stream_file(
         }
     }
     let length = if size == 0 { 0 } else { end - start + 1 };
-    // The producer owns the actual descriptor and project gate, rather than a
-    // response future that can disappear while a blocking read is still alive.
-    let io_lease = lifetime.admit()?;
-    let lifetime = lifetime.clone();
-    let (sender, receiver) = tokio::sync::mpsc::channel(2);
-    let work = io_lease.hold(move || {
-        use std::io::{Read, Seek};
-        let _project_lease = lease;
-        let mut file = file;
-        let result = (|| -> std::io::Result<()> {
-            file.seek(std::io::SeekFrom::Start(start))?;
-            let mut reader = file.take(length);
-            loop {
-                if lifetime.check_open().is_err() || sender.is_closed() {
-                    return Ok(());
-                }
-                let mut buffer = vec![0; 65536];
-                let count = reader.read(&mut buffer)?;
-                if count == 0 {
-                    return Ok(());
-                }
-                buffer.truncate(count);
-                let mut item = Ok(buffer);
-                loop {
-                    match sender.try_send(item) {
-                        Ok(()) => break,
-                        Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => return Ok(()),
-                        Err(tokio::sync::mpsc::error::TrySendError::Full(value)) => {
-                            if lifetime.check_open().is_err() {
-                                return Ok(());
-                            }
-                            item = value;
-                            std::thread::sleep(Duration::from_millis(5));
-                        }
-                    }
-                }
-            }
-        })();
-        if let Err(error) = result {
-            let _ = sender.try_send(Err(error));
-        }
-    });
-    // This owned blocking task is deliberately not aborted with a response.
-    tokio::task::spawn_blocking(move || work.run_blocking());
-    let body = Body::from_stream(stream::unfold(receiver, |mut receiver| async move {
-        receiver.recv().await.map(|item| (item, receiver))
-    }));
+    let body = file_body(file, start, length, None, lease, lifetime)?;
     let mut response = body.into_response();
     *response.status_mut() = if partial {
         StatusCode::PARTIAL_CONTENT
